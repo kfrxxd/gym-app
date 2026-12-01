@@ -45,6 +45,8 @@ struct Exercise: Identifiable, Codable, Hashable {
     /// отдых после подхода, секунды
     var rest: Int
     var sets: [SetEntry]
+    /// true — упражнение добавлено пользователем
+    var custom: Bool? = nil
 
     var doneCount: Int { sets.filter { $0.done }.count }
 

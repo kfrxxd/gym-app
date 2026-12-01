@@ -10,12 +10,25 @@ struct SetEditTarget: Identifiable {
     let perDumbbell: Bool
 }
 
+struct ShareItem: Identifiable {
+    let id = UUID()
+    let url: URL
+}
+
+struct ActivityView: UIViewControllerRepresentable {
+    let items: [Any]
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
+}
+
 struct WorkoutView: View {
     @EnvironmentObject var store: Store
-    @Environment(\.dismiss) private var dismiss
     let workoutID: UUID
 
     @State private var editing: SetEditTarget?
+    @State private var sharing: ShareItem?
     @State private var showAdd = false
     @State private var newName = ""
     @State private var showRename = false
@@ -34,11 +47,12 @@ struct WorkoutView: View {
                         ForEach(ExerciseKind.allCases, id: \.self) { kind in
                             let list = w.exercises.filter { $0.kind == kind }
                             if !list.isEmpty {
-                                TechLabel(kind.title).padding(.top, 8)
+                                TechLabel(kind.title).padding(.top, 10)
                                 ForEach(list) { e in
                                     ExerciseCard(
                                         workoutID: w.id,
                                         exercise: e,
+                                        dark: kind == .main,
                                         onEditSet: { s in
                                             editing = SetEditTarget(exerciseID: e.id,
                                                                     exerciseName: e.name,
@@ -69,17 +83,25 @@ struct WorkoutView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
+        .toolbarBackground(Theme.bg, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                TechLabel(String(format: "Тренировка %02ld", store.workout(workoutID)?.number ?? 0),
-                          color: .white)
+                Text("SPORTWITH")
+                    .font(.system(size: 13, weight: .heavy))
+                    .tracking(3)
+                    .foregroundColor(Theme.orange)
             }
-            ToolbarItem(placement: .navigationBarTrailing) {
+            ToolbarItemGroup(placement: .navigationBarTrailing) {
+                Button {
+                    share()
+                } label: {
+                    Image(systemName: "square.and.arrow.up")
+                }
                 Button {
                     newName = ""
                     showAdd = true
                 } label: {
-                    Image(systemName: "plus.circle.fill")
+                    Image(systemName: "plus")
                 }
             }
         }
@@ -88,8 +110,12 @@ struct WorkoutView: View {
                 store.updateSet(workoutID, target.exerciseID, target.set.id,
                                 weight: weight, reps: reps, applyToNext: applyNext)
             }
-            .presentationDetents([.height(400)])
+            .presentationDetents([.height(420)])
             .presentationDragIndicator(.visible)
+        }
+        .sheet(item: $sharing) { item in
+            ActivityView(items: [item.url])
+                .presentationDetents([.medium, .large])
         }
         .alert("Новое упражнение", isPresented: $showAdd) {
             TextField("Название", text: $newName)
@@ -105,22 +131,28 @@ struct WorkoutView: View {
         }
     }
 
+    private func share() {
+        guard let w = store.workout(workoutID), let url = PDFExporter.make(workout: w) else { return }
+        sharing = ShareItem(url: url)
+    }
+
     private func header(_ w: Workout) -> some View {
         let progress = w.totalSets == 0 ? 0 : Double(w.doneSets) / Double(w.totalSets)
         return VStack(alignment: .leading, spacing: 10) {
-            if w.legDay {
-                TechLabel("День ног", color: Theme.orange)
-            } else {
-                TechLabel("Верх тела", color: Theme.orange)
+            HStack(spacing: 8) {
+                TechLabel(String(format: "Тренировка %02ld", w.number), color: Theme.orange)
+                TechLabel(w.legDay ? "· день ног" : "· верх тела")
             }
             Text(w.title)
-                .font(.system(size: 34, weight: .heavy, design: .rounded))
+                .font(.system(size: 40, weight: .semibold))
+                .tracking(-1.4)
+                .foregroundColor(Theme.ink)
             Text(w.subtitle)
-                .foregroundColor(Theme.dim)
+                .foregroundColor(Theme.muted)
 
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.08))
+                    Capsule().fill(Color.black.opacity(0.07))
                     Capsule()
                         .fill(Theme.gradient)
                         .frame(width: max(8, geo.size.width * progress))
@@ -135,32 +167,43 @@ struct WorkoutView: View {
                 StatBox(title: "Упражн.", value: "\(w.exercises.count)")
             }
         }
-        .padding(.top, 8)
+        .padding(.top, 4)
     }
 
     @ViewBuilder
     private func footer(_ w: Workout) -> some View {
-        if let date = w.completedAt {
-            VStack(spacing: 10) {
-                HStack {
+        VStack(spacing: 12) {
+            if let date = w.completedAt {
+                HStack(spacing: 8) {
                     Image(systemName: "checkmark.seal.fill").foregroundStyle(Theme.gradient)
                     Text("Выполнена \(date.formatted(date: .long, time: .omitted))")
-                        .font(.system(size: 15, weight: .semibold, design: .rounded))
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(Theme.ink)
                 }
+                Button {
+                    share()
+                } label: {
+                    Label("Поделиться тренировкой (PDF)", systemImage: "square.and.arrow.up")
+                }
+                .buttonStyle(PrimaryButton())
                 Button("Отметить как невыполненную") { store.reopen(w.id) }
                     .font(.footnote)
+            } else {
+                Button("Завершить тренировку") {
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    store.complete(w.id)
+                }
+                .buttonStyle(PrimaryButton())
+                Button {
+                    share()
+                } label: {
+                    Label("Поделиться (PDF)", systemImage: "square.and.arrow.up")
+                }
+                .buttonStyle(InkButton())
             }
-            .frame(maxWidth: .infinity)
-            .padding(.top, 16)
-        } else {
-            Button("Завершить тренировку") {
-                UINotificationFeedbackGenerator().notificationOccurred(.success)
-                store.complete(w.id)
-                dismiss()
-            }
-            .buttonStyle(PrimaryButton())
-            .padding(.top, 16)
         }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 16)
     }
 }
 
@@ -171,13 +214,14 @@ struct StatBox: View {
         VStack(alignment: .leading, spacing: 4) {
             TechLabel(title)
             Text(value)
-                .font(.system(size: 17, weight: .bold, design: .rounded).monospacedDigit())
+                .font(.system(size: 18, weight: .semibold).monospacedDigit())
+                .foregroundColor(Theme.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.faint))
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white))
     }
 }
 
@@ -187,28 +231,43 @@ struct ExerciseCard: View {
     @EnvironmentObject var store: Store
     let workoutID: UUID
     let exercise: Exercise
+    var dark: Bool
     var onEditSet: (SetEntry) -> Void
     var onRename: () -> Void
 
     private var allDone: Bool { exercise.doneCount == exercise.sets.count }
+    private var textColor: Color { dark ? .white : Theme.ink }
+    private var subColor: Color { dark ? Color.white.opacity(0.5) : Theme.muted }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(exercise.name)
-                        .font(.system(size: 19, weight: .bold, design: .rounded))
+                    HStack(spacing: 6) {
+                        Text(exercise.name)
+                            .font(.system(size: 20, weight: .semibold))
+                            .tracking(-0.4)
+                            .foregroundColor(textColor)
+                        if exercise.custom == true {
+                            Text("НОВОЕ")
+                                .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                .foregroundColor(.black)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(Theme.gradient))
+                        }
+                    }
                     if !exercise.note.isEmpty {
                         Text(exercise.note)
                             .font(.footnote)
-                            .foregroundColor(Theme.dim)
+                            .foregroundColor(subColor)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Spacer(minLength: 8)
                 Text("\(exercise.doneCount)/\(exercise.sets.count)")
                     .font(.system(size: 13, weight: .bold, design: .monospaced))
-                    .foregroundColor(allDone ? Theme.orange : Theme.dim)
+                    .foregroundColor(allDone ? Theme.orange : subColor)
                     .padding(.top, 4)
                 Menu {
                     Button {
@@ -237,7 +296,7 @@ struct ExerciseCard: View {
                         .frame(width: 32, height: 28)
                         .contentShape(Rectangle())
                 }
-                .foregroundColor(Theme.dim)
+                .foregroundColor(subColor)
             }
 
             VStack(spacing: 8) {
@@ -246,6 +305,7 @@ struct ExerciseCard: View {
                            set: item.element,
                            unit: exercise.unit,
                            perDumbbell: exercise.perDumbbell,
+                           dark: dark,
                            onToggle: {
                                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                                store.toggleSet(workoutID, exercise.id, item.element.id)
@@ -254,10 +314,15 @@ struct ExerciseCard: View {
                 }
             }
         }
-        .glassCard()
+        .padding(18)
+        .background(
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .fill(dark ? Theme.ink : Color.white)
+                .shadow(color: Color.black.opacity(dark ? 0.15 : 0.05), radius: 14, y: 6)
+        )
         .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .stroke(Theme.orange.opacity(allDone ? 0.5 : 0), lineWidth: 1.5)
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .stroke(Theme.orange.opacity(allDone ? 0.8 : 0), lineWidth: 1.5)
         )
     }
 }
@@ -267,11 +332,15 @@ struct SetRow: View {
     let set: SetEntry
     let unit: SetUnit
     let perDumbbell: Bool
+    var dark: Bool
     var onToggle: () -> Void
     var onEdit: () -> Void
 
-    private let big = Font.system(size: 21, weight: .bold, design: .rounded).monospacedDigit()
+    private let big = Font.system(size: 22, weight: .semibold).monospacedDigit()
     private let small = Font.system(size: 12, weight: .semibold, design: .monospaced)
+
+    private var textColor: Color { dark ? .white : Theme.ink }
+    private var subColor: Color { dark ? Color.white.opacity(0.45) : Theme.muted }
 
     private var valueText: String {
         guard let v = set.value else { return "МАКС" }
@@ -290,23 +359,23 @@ struct SetRow: View {
         HStack(spacing: 12) {
             Text(String(format: "%02ld", index))
                 .font(small)
-                .foregroundColor(Theme.dim)
+                .foregroundColor(subColor)
                 .frame(width: 22)
 
             Button(action: onEdit) {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                     if unit == .reps {
                         if set.weight > 0 {
-                            Text(set.weight.kg).font(big)
-                            Text(perDumbbell ? "кг×2" : "кг").font(small).foregroundColor(Theme.dim)
+                            Text(set.weight.kg).font(big).foregroundColor(textColor)
+                            Text(perDumbbell ? "кг×2" : "кг").font(small).foregroundColor(subColor)
                         } else {
-                            Text("СВ").font(big).foregroundColor(Theme.dim)
+                            Text("СВ").font(big).foregroundColor(subColor)
                         }
-                        Text("×").font(big).foregroundColor(Theme.dim)
+                        Text("×").font(big).foregroundColor(subColor)
                     }
-                    Text(valueText).font(big)
+                    Text(valueText).font(big).foregroundColor(textColor)
                     if !valueUnit.isEmpty {
-                        Text(valueUnit).font(small).foregroundColor(Theme.dim)
+                        Text(valueUnit).font(small).foregroundColor(subColor)
                     }
                     Spacer(minLength: 0)
                 }
@@ -315,22 +384,16 @@ struct SetRow: View {
             .buttonStyle(.plain)
 
             Button(action: onToggle) {
-                ZStack {
-                    Circle()
-                        .fill(set.done ? AnyShapeStyle(Theme.gradient) : AnyShapeStyle(Color.white.opacity(0.08)))
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 15, weight: .heavy))
-                        .foregroundColor(set.done ? .black : Theme.dim)
-                }
-                .frame(width: 40, height: 40)
+                CheckBox(done: set.done, dark: dark, size: 40)
             }
             .buttonStyle(.plain)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
         .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(set.done ? Theme.orange.opacity(0.13) : Color.white.opacity(0.04))
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(set.done ? Theme.orange.opacity(dark ? 0.18 : 0.1)
+                               : (dark ? Color.white.opacity(0.06) : Color.black.opacity(0.035)))
         )
         .animation(.spring(response: 0.3), value: set.done)
     }
@@ -364,12 +427,13 @@ struct SetEditor: View {
                 VStack(spacing: 4) {
                     TechLabel("Подход")
                     Text(target.exerciseName)
-                        .font(.system(size: 20, weight: .bold, design: .rounded))
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundColor(Theme.ink)
                         .multilineTextAlignment(.center)
                 }
-                .padding(.top, 20)
+                .padding(.top, 22)
 
-                HStack(spacing: 14) {
+                HStack(spacing: 12) {
                     if target.unit == .reps {
                         StepperColumn(title: target.perDumbbell ? "кг / гантель" : "Вес, кг",
                                       value: weight == 0 ? "СВ" : weight.kg,
@@ -384,7 +448,8 @@ struct SetEditor: View {
 
                 if !target.set.isMax {
                     Toggle("Применить к следующим подходам", isOn: $applyNext)
-                        .font(.system(size: 15, weight: .medium, design: .rounded))
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundColor(Theme.ink)
                         .tint(Theme.orange)
                 }
 
@@ -392,7 +457,7 @@ struct SetEditor: View {
                     onSave(weight, reps, applyNext && !target.set.isMax)
                     dismiss()
                 }
-                .buttonStyle(PrimaryButton())
+                .buttonStyle(InkButton())
             }
             .padding(.horizontal, 20)
         }
@@ -407,9 +472,10 @@ struct StepperColumn: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            TechLabel(title)
+            TechLabel(title, color: Color.white.opacity(0.5))
             Text(value)
-                .font(.system(size: 40, weight: .heavy, design: .rounded).monospacedDigit())
+                .font(.system(size: 42, weight: .semibold).monospacedDigit())
+                .foregroundColor(.white)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
             HStack(spacing: 10) {
@@ -420,8 +486,8 @@ struct StepperColumn: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 16)
-        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Theme.faint))
+        .padding(.vertical, 18)
+        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Theme.ink))
     }
 }
 
@@ -451,9 +517,10 @@ struct RestTimerBar: View {
                     .frame(width: 42, height: 42)
 
                     VStack(alignment: .leading, spacing: 0) {
-                        TechLabel("Отдых")
+                        TechLabel("Отдых", color: Color.white.opacity(0.5))
                         Text(timeString(Int(left.rounded(.up))))
-                            .font(.system(size: 28, weight: .heavy, design: .rounded).monospacedDigit())
+                            .font(.system(size: 28, weight: .semibold).monospacedDigit())
+                            .foregroundColor(.white)
                     }
 
                     Spacer()
@@ -469,14 +536,10 @@ struct RestTimerBar: View {
                 }
                 .padding(14)
                 .background(
-                    RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .fill(.ultraThinMaterial)
+                    RoundedRectangle(cornerRadius: 26, style: .continuous)
+                        .fill(Theme.ink)
                 )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .stroke(Theme.orange.opacity(0.35), lineWidth: 1)
-                )
-                .shadow(color: .black.opacity(0.5), radius: 20, y: 8)
+                .shadow(color: .black.opacity(0.25), radius: 20, y: 8)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }

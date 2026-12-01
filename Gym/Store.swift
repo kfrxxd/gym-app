@@ -7,6 +7,7 @@ final class Store: ObservableObject {
     }
     @Published var restEnd: Date?
     @Published var restTotal: Int = 0
+    @Published var homePath: [UUID] = []
 
     private let fileURL: URL = FileManager.default
         .urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -127,7 +128,7 @@ final class Store: ObservableObject {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         let sets = (0..<3).map { _ in SetEntry(weight: 0, target: 10) }
-        let new = Exercise(name: trimmed, kind: .accessory, rest: 90, sets: sets)
+        let new = Exercise(name: trimmed, kind: .accessory, rest: 90, sets: sets, custom: true)
         mutateWorkout(wid) { w in
             if let firstFinisher = w.exercises.firstIndex(where: { $0.kind == .finisher || $0.kind == .stretch }) {
                 w.exercises.insert(new, at: firstFinisher)

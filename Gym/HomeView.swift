@@ -5,23 +5,29 @@ struct HomeView: View {
     @State private var showReset = false
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $store.homePath) {
             ZStack {
                 AppBackground()
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 18) {
                         header
 
                         if let next = store.nextWorkout {
                             NavigationLink(value: next.id) {
-                                NextCard(workout: next)
+                                HeroCard(workout: next)
                             }
                             .buttonStyle(.plain)
                         } else {
                             finishedCard
                         }
 
-                        TechLabel("Все тренировки").padding(.top, 8)
+                        BlocksCard()
+
+                        Text("Программа")
+                            .font(.system(size: 28, weight: .semibold))
+                            .tracking(-0.8)
+                            .foregroundColor(Theme.ink)
+                            .padding(.top, 6)
 
                         ForEach(store.workouts) { w in
                             NavigationLink(value: w.id) {
@@ -30,15 +36,18 @@ struct HomeView: View {
                             .buttonStyle(.plain)
                         }
 
+                        ContactCard()
+                            .padding(.top, 6)
+
                         Button("Сбросить программу", role: .destructive) {
                             showReset = true
                         }
                         .font(.footnote)
                         .frame(maxWidth: .infinity)
-                        .padding(.top, 12)
+                        .padding(.top, 8)
                     }
                     .padding(.horizontal, 18)
-                    .padding(.bottom, 40)
+                    .padding(.bottom, 120)
                 }
             }
             .navigationDestination(for: UUID.self) { id in
@@ -56,77 +65,151 @@ struct HomeView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 6) {
-            TechLabel("Блок 02 · Акцент на верх", color: Theme.orange)
-            HStack(alignment: .center) {
-                Text("СИЛА")
-                    .font(.system(size: 46, weight: .heavy, design: .rounded))
+            HStack {
+                Text("SPORTWITH")
+                    .font(.system(size: 13, weight: .heavy))
+                    .tracking(3)
+                    .foregroundColor(Theme.orange)
                 Spacer()
-                ProgressRing(progress: store.progress,
-                             label: "\(store.doneCount)/\(store.workouts.count)")
+                TechLabel("Блок 02")
             }
-            Text("Старт: жим 60×4 · присед 72,5×4")
-                .font(.subheadline)
-                .foregroundColor(Theme.dim)
+            HStack(alignment: .top, spacing: 6) {
+                Text(russianDayTitle())
+                    .font(.system(size: 40, weight: .semibold))
+                    .tracking(-1.4)
+                    .foregroundColor(Theme.ink)
+                Text("\(store.doneCount)/\(store.workouts.count)")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundColor(Theme.muted)
+                    .padding(.top, 6)
+                Spacer()
+            }
         }
-        .padding(.top, 16)
+        .padding(.top, 14)
     }
 
     private var finishedCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             Image(systemName: "trophy.fill")
-                .font(.system(size: 34))
+                .font(.system(size: 30))
                 .foregroundStyle(Theme.gradient)
             Text("Блок пройден")
-                .font(.system(size: 26, weight: .heavy, design: .rounded))
-            Text("Посмотри прогресс на второй вкладке.")
-                .foregroundColor(Theme.dim)
+                .font(.system(size: 32, weight: .semibold))
+                .tracking(-1)
+                .foregroundColor(.white)
+            Text("Загляни во вкладку «Прогресс».")
+                .foregroundColor(.white.opacity(0.55))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassCard()
+        .darkCard()
     }
 }
 
-struct NextCard: View {
+struct HeroCard: View {
     let workout: Workout
 
+    private var filled: Int {
+        guard workout.totalSets > 0 else { return 0 }
+        return Int((12.0 * Double(workout.doneSets) / Double(workout.totalSets)).rounded())
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("СЛЕДУЮЩАЯ")
-                    .font(.system(size: 11, weight: .bold, design: .monospaced))
-                    .tracking(2)
-                Spacer()
-                Text(String(format: "#%02ld", workout.number))
-                    .font(.system(size: 13, weight: .bold, design: .monospaced))
-            }
-            .foregroundColor(.black.opacity(0.7))
-
-            Text(workout.title)
-                .font(.system(size: 30, weight: .heavy, design: .rounded))
-                .foregroundColor(.black)
-
-            Text(workout.subtitle)
-                .font(.subheadline.weight(.semibold))
-                .foregroundColor(.black.opacity(0.7))
-
-            HStack(spacing: 8) {
-                Chip(text: "\(workout.exercises.count) упр.")
-                Chip(text: "\(workout.totalSets) подх.")
-                if workout.legDay {
-                    Chip(text: "Ноги")
+        ZStack(alignment: .bottomTrailing) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .top) {
+                    Text(String(format: "ТРЕНИРОВКА %02ld", workout.number))
+                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .tracking(2)
+                        .foregroundColor(Theme.orange)
+                    Spacer()
+                    Image(systemName: "arrow.up.right")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundColor(Theme.ink)
+                        .frame(width: 44, height: 44)
+                        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.bg))
                 }
+                Text(workout.title)
+                    .font(.system(size: 38, weight: .semibold))
+                    .tracking(-1.2)
+                    .foregroundColor(.white)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("\(workout.subtitle) / \(workout.exercises.count) упр.")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundColor(.white.opacity(0.55))
+                Spacer(minLength: 70)
+            }
+            .padding(22)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            BlockColumns(heights: [1, 3, 2, 4, 2], filled: filled, size: 26)
+                .padding(.trailing, 18)
+                .offset(y: 8)
+        }
+        .frame(minHeight: 240)
+        .background(RoundedRectangle(cornerRadius: 32, style: .continuous).fill(Theme.ink))
+        .clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
+        .shadow(color: .black.opacity(0.18), radius: 20, y: 10)
+    }
+}
+
+struct BlocksCard: View {
+    @EnvironmentObject var store: Store
+
+    private func color(_ w: Workout) -> Color {
+        if w.doneSets == 0 { return Color.black.opacity(0.06) }
+        return w.legDay ? Theme.orange : Theme.ink
+    }
+
+    var body: some View {
+        let totalDone = store.workouts.reduce(0) { $0 + $1.doneSets }
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("\(totalDone)")
+                    .font(.system(size: 44, weight: .semibold))
+                    .tracking(-1.5)
+                    .foregroundColor(Theme.ink)
+                Text("подходов")
+                    .font(.system(size: 30, weight: .regular))
+                    .tracking(-1)
+                    .foregroundColor(Theme.muted)
                 Spacer()
-                Image(systemName: "arrow.right.circle.fill")
-                    .font(.system(size: 36))
-                    .foregroundColor(.black)
+            }
+            Text(totalDone == 0 ? "Начни первую тренировку блока" : "Закрыто в этом блоке. Так держать!")
+                .font(.footnote)
+                .foregroundColor(Theme.muted)
+
+            HStack(alignment: .bottom, spacing: 6) {
+                ForEach(store.workouts) { w in
+                    VStack(spacing: 4) {
+                        let n = max(1, Int((Double(w.doneSets) / 4.0).rounded(.up)))
+                        ForEach(0..<min(n, 7), id: \.self) { _ in
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(color(w))
+                                .frame(height: 18)
+                        }
+                        Text(String(format: "%02ld", w.number))
+                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                            .foregroundColor(Theme.muted)
+                            .padding(.top, 2)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+            .frame(height: 180, alignment: .bottom)
+
+            HStack(spacing: 14) {
+                legend(Theme.orange, "Ноги + жим")
+                legend(Theme.ink, "Верх")
             }
         }
-        .padding(20)
-        .background(
-            RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .fill(Theme.gradient)
-        )
-        .shadow(color: Theme.orange.opacity(0.45), radius: 24, y: 10)
+        .lightCard()
+    }
+
+    private func legend(_ c: Color, _ t: String) -> some View {
+        HStack(spacing: 6) {
+            RoundedRectangle(cornerRadius: 3).fill(c).frame(width: 10, height: 10)
+            Text(t).font(.caption).foregroundColor(Theme.muted)
+        }
     }
 }
 
@@ -134,40 +217,68 @@ struct WorkoutRow: View {
     let workout: Workout
     let isNext: Bool
 
+    private var done: Bool { workout.completedAt != nil }
+
     var body: some View {
-        HStack(spacing: 14) {
-            Text(String(format: "%02ld", workout.number))
-                .font(.system(size: 22, weight: .bold, design: .monospaced))
-                .foregroundColor(workout.completedAt != nil ? Theme.orange : .white)
-                .frame(width: 40, alignment: .leading)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(workout.title)
-                    .font(.system(size: 17, weight: .bold, design: .rounded))
-                Text(workout.subtitle)
-                    .font(.footnote)
-                    .foregroundColor(Theme.dim)
-            }
-
-            Spacer()
-
-            if let date = workout.completedAt {
-                VStack(alignment: .trailing, spacing: 2) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 22))
-                        .foregroundStyle(Theme.gradient)
-                    Text(date.formatted(.dateTime.day().month(.abbreviated)))
-                        .font(.system(size: 10, weight: .medium, design: .monospaced))
-                        .foregroundColor(Theme.dim)
+        HStack(alignment: .center, spacing: 14) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    Text(String(format: "%02ld", workout.number))
+                        .font(.system(size: 12, weight: .bold, design: .monospaced))
+                        .foregroundColor(isNext ? Theme.orange : Color.white.opacity(0.4))
+                    if isNext {
+                        Text("ДАЛЕЕ")
+                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                            .tracking(1)
+                            .foregroundColor(.black)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(Capsule().fill(Theme.gradient))
+                    }
+                    if let date = workout.completedAt {
+                        Text(date.formatted(.dateTime.day().month(.abbreviated)))
+                            .font(.system(size: 11, weight: .medium, design: .monospaced))
+                            .foregroundColor(Color.white.opacity(0.4))
+                    }
                 }
-            } else if isNext {
-                Chip(text: "Далее", dark: false)
-            } else {
-                Image(systemName: "chevron.right")
-                    .foregroundColor(Theme.dim)
+                Text(workout.title)
+                    .font(.system(size: 24, weight: .semibold))
+                    .tracking(-0.7)
+                    .foregroundColor(done ? Color.white.opacity(0.5) : .white)
+                Text(workout.subtitle)
+                    .font(.system(size: 13))
+                    .foregroundColor(Color.white.opacity(0.45))
             }
+            Spacer()
+            CheckBox(done: done, dark: true)
         }
-        .glassCard(radius: 18)
-        .opacity(workout.completedAt != nil ? 0.75 : 1)
+        .darkCard(radius: 26)
+    }
+}
+
+struct ContactCard: View {
+    var body: some View {
+        Link(destination: URL(string: "https://t.me/kojnn")!) {
+            HStack(spacing: 14) {
+                Image(systemName: "paperplane.fill")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundColor(.black)
+                    .frame(width: 50, height: 50)
+                    .background(Circle().fill(Theme.gradient))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Написать")
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundColor(Theme.ink)
+                    Text("Telegram · @kojnn")
+                        .font(.footnote)
+                        .foregroundColor(Theme.muted)
+                }
+                Spacer()
+                Image(systemName: "arrow.up.right")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundColor(Theme.ink)
+            }
+            .lightCard()
+        }
     }
 }

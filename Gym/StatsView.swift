@@ -54,18 +54,23 @@ struct StatsView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         VStack(alignment: .leading, spacing: 6) {
-                            TechLabel("Аналитика", color: Theme.orange)
+                            Text("SPORTWITH")
+                                .font(.system(size: 13, weight: .heavy))
+                                .tracking(3)
+                                .foregroundColor(Theme.orange)
                             Text("Прогресс")
-                                .font(.system(size: 40, weight: .heavy, design: .rounded))
+                                .font(.system(size: 40, weight: .semibold))
+                                .tracking(-1.4)
+                                .foregroundColor(Theme.ink)
                         }
-                        .padding(.top, 16)
+                        .padding(.top, 14)
 
                         chartCard
                         recordsCard
                         historyCard
                     }
                     .padding(.horizontal, 18)
-                    .padding(.bottom, 40)
+                    .padding(.bottom, 120)
                 }
             }
             .toolbar(.hidden, for: .navigationBar)
@@ -74,7 +79,7 @@ struct StatsView: View {
 
     private var chartCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            TechLabel("Расчётный максимум, кг")
+            TechLabel("Расчётный максимум, кг", color: Color.white.opacity(0.5))
             Chart(points) { p in
                 LineMark(x: .value("Тренировка", p.label),
                          y: .value("кг", p.value))
@@ -86,12 +91,24 @@ struct StatsView: View {
             }
             .chartForegroundStyleScale(["Жим": Theme.orange, "Присед": Color.white])
             .chartYScale(domain: .automatic(includesZero: false))
+            .chartXAxis {
+                AxisMarks { _ in
+                    AxisValueLabel().foregroundStyle(Color.white.opacity(0.6))
+                }
+            }
+            .chartYAxis {
+                AxisMarks { _ in
+                    AxisGridLine().foregroundStyle(Color.white.opacity(0.1))
+                    AxisValueLabel().foregroundStyle(Color.white.opacity(0.6))
+                }
+            }
+            .chartLegend(.visible)
             .frame(height: 220)
             Text("По формуле Эпли из выполненных подходов. Единички делать не нужно.")
                 .font(.caption)
-                .foregroundColor(Theme.dim)
+                .foregroundColor(Color.white.opacity(0.5))
         }
-        .glassCard()
+        .darkCard()
     }
 
     private var recordsCard: some View {
@@ -101,7 +118,7 @@ struct StatsView: View {
             RecordRow(name: "Присед", current: current("Присед"), record: 145)
             RecordRow(name: "Становая тяга", current: 0, record: 150)
         }
-        .glassCard()
+        .lightCard()
     }
 
     private var historyCard: some View {
@@ -109,7 +126,7 @@ struct StatsView: View {
             TechLabel("История")
             if completed.isEmpty {
                 Text("Пока нет завершённых тренировок")
-                    .foregroundColor(Theme.dim)
+                    .foregroundColor(Theme.muted)
             } else {
                 ForEach(completed) { w in
                     HStack {
@@ -117,22 +134,25 @@ struct StatsView: View {
                             .font(.system(size: 15, weight: .bold, design: .monospaced))
                             .foregroundColor(Theme.orange)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(w.title).font(.system(size: 15, weight: .semibold, design: .rounded))
+                            Text(w.title)
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundColor(Theme.ink)
                             if let d = w.completedAt {
                                 Text(d.formatted(date: .abbreviated, time: .omitted))
                                     .font(.caption)
-                                    .foregroundColor(Theme.dim)
+                                    .foregroundColor(Theme.muted)
                             }
                         }
                         Spacer()
                         Text("\(Int(w.tonnage)) кг")
-                            .font(.system(size: 15, weight: .bold, design: .rounded).monospacedDigit())
+                            .font(.system(size: 15, weight: .semibold).monospacedDigit())
+                            .foregroundColor(Theme.ink)
                     }
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassCard()
+        .lightCard()
     }
 }
 
@@ -146,15 +166,17 @@ struct RecordRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(name).font(.system(size: 15, weight: .semibold, design: .rounded))
+                Text(name)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(Theme.ink)
                 Spacer()
                 Text(current > 0 ? "\(Int(current)) / \(Int(record)) кг" : "— / \(Int(record)) кг")
                     .font(.system(size: 14, weight: .bold, design: .monospaced))
-                    .foregroundColor(Theme.dim)
+                    .foregroundColor(Theme.muted)
             }
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.08))
+                    Capsule().fill(Color.black.opacity(0.07))
                     Capsule()
                         .fill(Theme.gradient)
                         .frame(width: max(6, geo.size.width * ratio))
@@ -163,7 +185,7 @@ struct RecordRow: View {
             .frame(height: 6)
             Text(current > 0 ? "\(Int(ratio * 100))% от рекорда" : "Нет в этом блоке")
                 .font(.caption)
-                .foregroundColor(Theme.dim)
+                .foregroundColor(Theme.muted)
         }
     }
 }
