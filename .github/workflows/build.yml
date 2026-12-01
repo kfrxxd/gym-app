@@ -1,0 +1,59 @@
+name: Build IPA
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build app (unsigned)
+        shell: bash
+        run: |
+          xcodebuild -version
+          if ! xcodebuild -project Gym.xcodeproj -target Gym -configuration Release -sdk iphoneos \
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+              SYMROOT="$PWD/build" build > build.log 2>&1; then
+            echo "==== ERRORS ===="
+            grep -E "error:" build.log | sort -u | head -60
+            echo "==== TAIL ===="
+            tail -40 build.log
+            exit 1
+          fi
+          test -d build/Release-iphoneos/Gym.app
+
+      - name: Package IPA
+        shell: bash
+        run: |
+          mkdir -p Payload
+          cp -R build/Release-iphoneos/Gym.app Payload/
+          zip -qry Sila.ipa Payload
+          ls -la Sila.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sila-ipa
+          path: Sila.ipa
+
+      - name: Publish release "latest"
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest Sila.ipa \
+            --title "Сила — последняя сборка" \
+            --notes "Скачай Sila.ipa и установи через AltStore (My Apps → +)."
