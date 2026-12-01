@@ -1,0 +1,29 @@
+name: Gym
+options:
+  bundleIdPrefix: com.odiljon
+  developmentLanguage: ru
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  Gym:
+    type: application
+    platform: iOS
+    sources:
+      - path: Gym
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.odiljon.sila
+        PRODUCT_NAME: Gym
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: "Сила"
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIUserInterfaceStyle: Dark
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        SWIFT_VERSION: "5.0"
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO

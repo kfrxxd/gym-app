@@ -1,0 +1,191 @@
+import SwiftUI
+import UserNotifications
+
+final class Store: ObservableObject {
+    @Published var workouts: [Workout] = [] {
+        didSet { save() }
+    }
+    @Published var restEnd: Date?
+    @Published var restTotal: Int = 0
+
+    private let fileURL: URL = FileManager.default
+        .urls(for: .documentDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("program_v1.json")
+
+    init() {
+        load()
+    }
+
+    // MARK: - Persistence
+
+    private func load() {
+        if let data = try? Data(contentsOf: fileURL),
+           let saved = try? JSONDecoder().decode([Workout].self, from: data),
+           !saved.isEmpty {
+            workouts = saved
+        } else {
+            workouts = Program.make()
+        }
+    }
+
+    private func save() {
+        guard let data = try? JSONEncoder().encode(workouts) else { return }
+        try? data.write(to: fileURL, options: .atomic)
+    }
+
+    func resetProgram() {
+        stopRest()
+        workouts = Program.make()
+    }
+
+    // MARK: - Queries
+
+    var nextWorkout: Workout? { workouts.first { $0.completedAt == nil } }
+    var doneCount: Int { workouts.filter { $0.completedAt != nil }.count }
+    var progress: Double {
+        workouts.isEmpty ? 0 : Double(doneCount) / Double(workouts.count)
+    }
+
+    func workout(_ id: UUID) -> Workout? { workouts.first { $0.id == id } }
+
+    // MARK: - Mutations
+
+    func mutateWorkout(_ id: UUID, _ change: (inout Workout) -> Void) {
+        guard let i = workouts.firstIndex(where: { $0.id == id }) else { return }
+        var w = workouts[i]
+        change(&w)
+        workouts[i] = w
+    }
+
+    func mutateExercise(_ wid: UUID, _ eid: UUID, _ change: (inout Exercise) -> Void) {
+        mutateWorkout(wid) { w in
+            if let j = w.exercises.firstIndex(where: { $0.id == eid }) {
+                change(&w.exercises[j])
+            }
+        }
+    }
+
+    func toggleSet(_ wid: UUID, _ eid: UUID, _ sid: UUID) {
+        var restAfter = 0
+        mutateExercise(wid, eid) { e in
+            guard let k = e.sets.firstIndex(where: { $0.id == sid }) else { return }
+            e.sets[k].done.toggle()
+            if e.sets[k].done {
+                let isLast = e.sets[k...].dropFirst().allSatisfy { $0.done }
+                restAfter = isLast ? min(e.rest, 120) : e.rest
+            }
+        }
+        if restAfter > 0 {
+            startRest(restAfter)
+        }
+    }
+
+    func updateSet(_ wid: UUID, _ eid: UUID, _ sid: UUID, weight: Double, reps: Int, applyToNext: Bool) {
+        mutateExercise(wid, eid) { e in
+            guard let k = e.sets.firstIndex(where: { $0.id == sid }) else { return }
+            for i in k..<e.sets.count {
+                if i != k && !applyToNext { break }
+                e.sets[i].weight = weight
+                if e.sets[i].isMax {
+                    if i == k { e.sets[i].actual = reps }
+                } else {
+                    e.sets[i].target = reps
+                }
+            }
+        }
+    }
+
+    func addSet(_ wid: UUID, _ eid: UUID) {
+        mutateExercise(wid, eid) { e in
+            if let last = e.sets.last {
+                e.sets.append(SetEntry(weight: last.weight, target: last.target))
+            } else {
+                e.sets.append(SetEntry(weight: 0, target: 10))
+            }
+        }
+    }
+
+    func removeSet(_ wid: UUID, _ eid: UUID) {
+        mutateExercise(wid, eid) { e in
+            if e.sets.count > 1 { e.sets.removeLast() }
+        }
+    }
+
+    func rename(_ wid: UUID, _ eid: UUID, to name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        mutateExercise(wid, eid) { $0.name = trimmed }
+    }
+
+    func deleteExercise(_ wid: UUID, _ eid: UUID) {
+        mutateWorkout(wid) { w in
+            w.exercises.removeAll { $0.id == eid }
+        }
+    }
+
+    func addExercise(_ wid: UUID, name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let sets = (0..<3).map { _ in SetEntry(weight: 0, target: 10) }
+        let new = Exercise(name: trimmed, kind: .accessory, rest: 90, sets: sets)
+        mutateWorkout(wid) { w in
+            if let firstFinisher = w.exercises.firstIndex(where: { $0.kind == .finisher || $0.kind == .stretch }) {
+                w.exercises.insert(new, at: firstFinisher)
+            } else {
+                w.exercises.append(new)
+            }
+        }
+    }
+
+    func complete(_ wid: UUID) {
+        stopRest()
+        mutateWorkout(wid) { $0.completedAt = Date() }
+    }
+
+    func reopen(_ wid: UUID) {
+        mutateWorkout(wid) { $0.completedAt = nil }
+    }
+
+    // MARK: - Rest timer
+
+    func startRest(_ seconds: Int) {
+        restTotal = seconds
+        let end = Date().addingTimeInterval(TimeInterval(seconds))
+        restEnd = end
+        scheduleNotification(at: end)
+    }
+
+    func addRest(_ seconds: Int) {
+        guard let end = restEnd else { return }
+        let newEnd = end.addingTimeInterval(TimeInterval(seconds))
+        restTotal += seconds
+        restEnd = newEnd
+        scheduleNotification(at: newEnd)
+    }
+
+    func stopRest() {
+        restEnd = nil
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["rest"])
+    }
+
+    func finishRest() {
+        restEnd = nil
+    }
+
+    func requestNotifications() {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+    }
+
+    private func scheduleNotification(at date: Date) {
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: ["rest"])
+        let content = UNMutableNotificationContent()
+        content.title = "Отдых окончен"
+        content.body = "Пора на следующий подход"
+        content.sound = .default
+        let interval = max(1, date.timeIntervalSinceNow)
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: interval, repeats: false)
+        let request = UNNotificationRequest(identifier: "rest", content: content, trigger: trigger)
+        center.add(request, withCompletionHandler: nil)
+    }
+}
