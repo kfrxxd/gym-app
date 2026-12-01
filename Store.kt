@@ -1,0 +1,249 @@
+package com.odiljon.sportwith
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.File
+
+class Store(private val ctx: Context) {
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
+    private val programFile = File(ctx.filesDir, "program_v1.json")
+    private val hacksFile = File(ctx.filesDir, "hacks_v1.json")
+
+    var workouts by mutableStateOf<List<Workout>>(emptyList())
+        private set
+    var hacks by mutableStateOf<List<Hack>>(emptyList())
+        private set
+    var restEnd by mutableStateOf<Long?>(null)
+        private set
+    var restTotal by mutableStateOf(0)
+        private set
+
+    init {
+        workouts = try {
+            if (programFile.exists()) {
+                val saved = json.decodeFromString<List<Workout>>(programFile.readText())
+                saved.ifEmpty { Program.make() }
+            } else Program.make()
+        } catch (e: Exception) {
+            Program.make()
+        }
+        hacks = try {
+            if (hacksFile.exists()) json.decodeFromString<List<Hack>>(hacksFile.readText()) else emptyList()
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    // ---------- persistence ----------
+
+    private fun setWorkoutsAndSave(list: List<Workout>) {
+        workouts = list
+        try {
+            programFile.writeText(json.encodeToString(list))
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun setHacksAndSave(list: List<Hack>) {
+        hacks = list
+        try {
+            hacksFile.writeText(json.encodeToString(list))
+        } catch (_: Exception) {
+        }
+    }
+
+    fun resetProgram() {
+        stopRest()
+        setWorkoutsAndSave(Program.make())
+    }
+
+    // ---------- queries ----------
+
+    val nextWorkout: Workout? get() = workouts.firstOrNull { it.completedAt == null }
+    val doneCount: Int get() = workouts.count { it.completedAt != null }
+
+    fun workout(id: String): Workout? = workouts.firstOrNull { it.id == id }
+
+    val allExerciseNames: List<String>
+        get() {
+            val seen = LinkedHashSet<String>()
+            for (w in workouts) for (e in w.exercises) seen.add(e.name)
+            return seen.toList()
+        }
+
+    // ---------- mutations ----------
+
+    private fun mutateWorkout(id: String, change: (Workout) -> Workout) {
+        setWorkoutsAndSave(workouts.map { if (it.id == id) change(it) else it })
+    }
+
+    private fun mutateExercise(wid: String, eid: String, change: (Exercise) -> Exercise) {
+        mutateWorkout(wid) { w ->
+            w.copy(exercises = w.exercises.map { if (it.id == eid) change(it) else it })
+        }
+    }
+
+    fun toggleSet(wid: String, eid: String, sid: String) {
+        var restAfter = 0
+        mutateExercise(wid, eid) { e ->
+            val k = e.sets.indexOfFirst { it.id == sid }
+            if (k < 0) return@mutateExercise e
+            val nowDone = !e.sets[k].done
+            val newSets = e.sets.mapIndexed { i, s -> if (i == k) s.copy(done = nowDone) else s }
+            if (nowDone) {
+                val isLast = newSets.drop(k + 1).all { it.done }
+                restAfter = if (isLast) minOf(e.rest, 120) else e.rest
+            }
+            e.copy(sets = newSets)
+        }
+        if (restAfter > 0) startRest(restAfter)
+    }
+
+    fun updateSet(wid: String, eid: String, sid: String, weight: Double, reps: Int, applyToNext: Boolean) {
+        mutateExercise(wid, eid) { e ->
+            val k = e.sets.indexOfFirst { it.id == sid }
+            if (k < 0) return@mutateExercise e
+            val newSets = e.sets.mapIndexed { i, s ->
+                when {
+                    i == k -> if (s.isMax) s.copy(weight = weight, actual = reps) else s.copy(weight = weight, target = reps)
+                    i > k && applyToNext -> if (s.isMax) s.copy(weight = weight) else s.copy(weight = weight, target = reps)
+                    else -> s
+                }
+            }
+            e.copy(sets = newSets)
+        }
+    }
+
+    fun addSet(wid: String, eid: String) {
+        mutateExercise(wid, eid) { e ->
+            val last = e.sets.lastOrNull()
+            val s = if (last != null) SetEntry(weight = last.weight, target = last.target)
+            else SetEntry(weight = 0.0, target = 10)
+            e.copy(sets = e.sets + s)
+        }
+    }
+
+    fun removeSet(wid: String, eid: String) {
+        mutateExercise(wid, eid) { e ->
+            if (e.sets.size > 1) e.copy(sets = e.sets.dropLast(1)) else e
+        }
+    }
+
+    fun rename(wid: String, eid: String, name: String) {
+        val t = name.trim()
+        if (t.isEmpty()) return
+        mutateExercise(wid, eid) { it.copy(name = t) }
+    }
+
+    fun setVideo(wid: String, eid: String, link: String) {
+        val t = link.trim()
+        mutateExercise(wid, eid) { it.copy(video = t.ifEmpty { null }) }
+    }
+
+    fun deleteExercise(wid: String, eid: String) {
+        mutateWorkout(wid) { w -> w.copy(exercises = w.exercises.filter { it.id != eid }) }
+    }
+
+    fun addExercise(wid: String, name: String) {
+        val t = name.trim()
+        if (t.isEmpty()) return
+        val new = Exercise(
+            name = t,
+            kind = Kind.ACCESSORY,
+            rest = 90,
+            sets = List(3) { SetEntry(weight = 0.0, target = 10) },
+            custom = true
+        )
+        mutateWorkout(wid) { w ->
+            val idx = w.exercises.indexOfFirst { it.kind == Kind.FINISHER || it.kind == Kind.STRETCH }
+            val list = w.exercises.toMutableList()
+            if (idx >= 0) list.add(idx, new) else list.add(new)
+            w.copy(exercises = list)
+        }
+    }
+
+    fun complete(wid: String) {
+        stopRest()
+        mutateWorkout(wid) { it.copy(completedAt = System.currentTimeMillis()) }
+    }
+
+    fun reopen(wid: String) {
+        mutateWorkout(wid) { it.copy(completedAt = null) }
+    }
+
+    // ---------- hacks ----------
+
+    fun addHack(title: String, link: String, exercise: String?) {
+        val l = link.trim()
+        if (l.isEmpty()) return
+        val t = title.trim().ifEmpty { "Лайфхак" }
+        setHacksAndSave(listOf(Hack(title = t, link = l, exercise = exercise)) + hacks)
+    }
+
+    fun deleteHack(id: String) {
+        setHacksAndSave(hacks.filter { it.id != id })
+    }
+
+    fun hacksFor(exercise: String): List<Hack> = hacks.filter { it.exercise == exercise }
+
+    // ---------- rest timer ----------
+
+    private fun alarmIntent(): PendingIntent = PendingIntent.getBroadcast(
+        ctx, 1, Intent(ctx, RestReceiver::class.java),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
+    private fun scheduleAlarm(at: Long) {
+        try {
+            val am = ctx.getSystemService(AlarmManager::class.java) ?: return
+            am.cancel(alarmIntent())
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, alarmIntent())
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun cancelAlarm() {
+        try {
+            ctx.getSystemService(AlarmManager::class.java)?.cancel(alarmIntent())
+        } catch (_: Exception) {
+        }
+    }
+
+    fun startRest(seconds: Int) {
+        restTotal = seconds
+        val end = System.currentTimeMillis() + seconds * 1000L
+        restEnd = end
+        scheduleAlarm(end)
+    }
+
+    fun addRest(seconds: Int) {
+        val end = restEnd ?: return
+        val newEnd = end + seconds * 1000L
+        restTotal += seconds
+        restEnd = newEnd
+        scheduleAlarm(newEnd)
+    }
+
+    fun stopRest() {
+        restEnd = null
+        cancelAlarm()
+    }
+
+    fun finishRest() {
+        restEnd = null
+        cancelAlarm()
+    }
+}
