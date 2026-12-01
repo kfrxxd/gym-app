@@ -34,6 +34,9 @@ struct WorkoutView: View {
     @State private var showRename = false
     @State private var renameID: UUID?
     @State private var renameText = ""
+    @State private var showVideo = false
+    @State private var videoID: UUID?
+    @State private var videoText = ""
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -64,6 +67,11 @@ struct WorkoutView: View {
                                             renameID = e.id
                                             renameText = e.name
                                             showRename = true
+                                        },
+                                        onSetVideo: {
+                                            videoID = e.id
+                                            videoText = e.video ?? ""
+                                            showVideo = true
                                         }
                                     )
                                 }
@@ -128,6 +136,18 @@ struct WorkoutView: View {
                 if let id = renameID { store.rename(workoutID, id, to: renameText) }
             }
             Button("Отмена", role: .cancel) {}
+        }
+        .alert("Видео с техникой", isPresented: $showVideo) {
+            TextField("Ссылка на YouTube", text: $videoText)
+            Button("Сохранить") {
+                if let id = videoID { store.setVideo(workoutID, id, link: videoText) }
+            }
+            Button("Сбросить на поиск", role: .destructive) {
+                if let id = videoID { store.setVideo(workoutID, id, link: "") }
+            }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("Открой видео в YouTube → «Поделиться» → «Копировать ссылку» и вставь сюда.")
         }
     }
 
@@ -234,36 +254,80 @@ struct ExerciseCard: View {
     var dark: Bool
     var onEditSet: (SetEntry) -> Void
     var onRename: () -> Void
+    var onSetVideo: () -> Void
+
+    @Environment(\.openURL) private var openURL
+    @State private var showHacks = false
 
     private var allDone: Bool { exercise.doneCount == exercise.sets.count }
+    private var hackCount: Int { store.hacks(for: exercise.name).count }
     private var textColor: Color { dark ? .white : Theme.ink }
     private var subColor: Color { dark ? Color.white.opacity(0.5) : Theme.muted }
+
+    private var titleBlock: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Text(exercise.name)
+                    .font(.system(size: 20, weight: .semibold))
+                    .tracking(-0.4)
+                    .foregroundColor(textColor)
+                if exercise.custom == true {
+                    Text("НОВОЕ")
+                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                        .foregroundColor(.black)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(Theme.gradient))
+                }
+            }
+            if !exercise.note.isEmpty {
+                Text(exercise.note)
+                    .font(.footnote)
+                    .foregroundColor(subColor)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 8) {
+                if exercise.kind != .stretch || exercise.video != nil {
+                    Button {
+                        if let url = exercise.techniqueURL { openURL(url) }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "play.rectangle.fill")
+                                .font(.system(size: 12, weight: .bold))
+                            Text(exercise.video == nil ? "Техника" : "Моё видео")
+                                .font(.system(size: 12, weight: .semibold))
+                        }
+                        .foregroundColor(dark ? .black : .white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Capsule().fill(dark ? AnyShapeStyle(Theme.gradient) : AnyShapeStyle(Theme.ink)))
+                    }
+                    .buttonStyle(.plain)
+                }
+                Button {
+                    showHacks = true
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "lightbulb.fill")
+                            .font(.system(size: 11, weight: .bold))
+                        Text(hackCount > 0 ? "Лайфхаки \(hackCount)" : "Лайфхаки")
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                    .foregroundColor(hackCount > 0 ? Theme.orange : subColor)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Capsule().stroke(hackCount > 0 ? Theme.orange : subColor.opacity(0.5), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.top, 4)
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        Text(exercise.name)
-                            .font(.system(size: 20, weight: .semibold))
-                            .tracking(-0.4)
-                            .foregroundColor(textColor)
-                        if exercise.custom == true {
-                            Text("НОВОЕ")
-                                .font(.system(size: 9, weight: .bold, design: .monospaced))
-                                .foregroundColor(.black)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Capsule().fill(Theme.gradient))
-                        }
-                    }
-                    if !exercise.note.isEmpty {
-                        Text(exercise.note)
-                            .font(.footnote)
-                            .foregroundColor(subColor)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
+                titleBlock
                 Spacer(minLength: 8)
                 Text("\(exercise.doneCount)/\(exercise.sets.count)")
                     .font(.system(size: 13, weight: .bold, design: .monospaced))
@@ -274,6 +338,11 @@ struct ExerciseCard: View {
                         onRename()
                     } label: {
                         Label("Переименовать", systemImage: "pencil")
+                    }
+                    Button {
+                        onSetVideo()
+                    } label: {
+                        Label("Своё видео с техникой", systemImage: "play.rectangle")
                     }
                     Button {
                         store.addSet(workoutID, exercise.id)
@@ -324,6 +393,10 @@ struct ExerciseCard: View {
             RoundedRectangle(cornerRadius: 26, style: .continuous)
                 .stroke(Theme.orange.opacity(allDone ? 0.8 : 0), lineWidth: 1.5)
         )
+        .sheet(isPresented: $showHacks) {
+            ExerciseHacksSheet(exerciseName: exercise.name)
+                .environmentObject(store)
+        }
     }
 }
 

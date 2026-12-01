@@ -8,13 +8,57 @@ final class Store: ObservableObject {
     @Published var restEnd: Date?
     @Published var restTotal: Int = 0
     @Published var homePath: [UUID] = []
+    @Published var hacks: [Hack] = [] {
+        didSet { saveHacks() }
+    }
 
     private let fileURL: URL = FileManager.default
         .urls(for: .documentDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("program_v1.json")
 
+    private let hacksURL: URL = FileManager.default
+        .urls(for: .documentDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("hacks_v1.json")
+
     init() {
         load()
+        if let data = try? Data(contentsOf: hacksURL),
+           let saved = try? JSONDecoder().decode([Hack].self, from: data) {
+            hacks = saved
+        }
+    }
+
+    private func saveHacks() {
+        guard let data = try? JSONEncoder().encode(hacks) else { return }
+        try? data.write(to: hacksURL, options: .atomic)
+    }
+
+    func addHack(title: String, link: String, exercise: String?) {
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let l = link.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !l.isEmpty else { return }
+        hacks.insert(Hack(title: t.isEmpty ? "Лайфхак" : t, link: l, exercise: exercise), at: 0)
+    }
+
+    func deleteHack(_ id: UUID) {
+        hacks.removeAll { $0.id == id }
+    }
+
+    func hacks(for exercise: String) -> [Hack] {
+        hacks.filter { $0.exercise == exercise }
+    }
+
+    /// Все названия упражнений в программе (для привязки видео)
+    var allExerciseNames: [String] {
+        var seen = Set<String>()
+        var result: [String] = []
+        for w in workouts {
+            for e in w.exercises where !seen.contains(e.name) {
+                seen.insert(e.name)
+                result.append(e.name)
+            }
+        }
+        return result
     }
 
     // MARK: - Persistence
@@ -116,6 +160,11 @@ final class Store: ObservableObject {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         mutateExercise(wid, eid) { $0.name = trimmed }
+    }
+
+    func setVideo(_ wid: UUID, _ eid: UUID, link: String) {
+        let trimmed = link.trimmingCharacters(in: .whitespacesAndNewlines)
+        mutateExercise(wid, eid) { $0.video = trimmed.isEmpty ? nil : trimmed }
     }
 
     func deleteExercise(_ wid: UUID, _ eid: UUID) {

@@ -17,6 +17,7 @@ struct GymApp: App {
 
 enum AppTab {
     case program
+    case hacks
     case stats
 }
 
@@ -30,12 +31,14 @@ struct RootView: View {
                 switch tab {
                 case .program:
                     HomeView()
+                case .hacks:
+                    HacksView()
                 case .stats:
                     StatsView()
                 }
             }
 
-            if tab == .stats || store.homePath.isEmpty {
+            if tab != .program || store.homePath.isEmpty {
                 FloatingBar(tab: $tab)
                     .padding(.horizontal, 20)
                     .padding(.bottom, 4)
@@ -54,6 +57,7 @@ struct FloatingBar: View {
         HStack(spacing: 12) {
             HStack(spacing: 4) {
                 barButton(.program, icon: "house.fill", title: "Программа")
+                barButton(.hacks, icon: "play.rectangle.fill", title: "Лайфхаки")
                 barButton(.stats, icon: "chart.bar.fill", title: "Прогресс")
             }
             .padding(6)

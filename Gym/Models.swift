@@ -47,6 +47,20 @@ struct Exercise: Identifiable, Codable, Hashable {
     var sets: [SetEntry]
     /// true — упражнение добавлено пользователем
     var custom: Bool? = nil
+    /// своя ссылка на видео с техникой (YouTube)
+    var video: String? = nil
+
+    /// Ссылка для кнопки «Техника»: своё видео или поиск на YouTube
+    var techniqueURL: URL? {
+        if let v = video?.trimmingCharacters(in: .whitespacesAndNewlines), !v.isEmpty {
+            let full = v.hasPrefix("http") ? v : "https://" + v
+            if let u = URL(string: full) { return u }
+        }
+        let query = "\(name) техника выполнения"
+        var comps = URLComponents(string: "https://www.youtube.com/results")
+        comps?.queryItems = [URLQueryItem(name: "search_query", value: query)]
+        return comps?.url
+    }
 
     var doneCount: Int { sets.filter { $0.done }.count }
 
@@ -83,6 +97,74 @@ struct Workout: Identifiable, Codable, Hashable {
             }
         }
         return total
+    }
+}
+
+// MARK: - Лайфхаки (видео из YouTube / Instagram)
+
+enum HackSource {
+    case youtube(id: String)
+    case instagram(embed: URL)
+    case other
+}
+
+struct Hack: Identifiable, Codable, Hashable {
+    var id = UUID()
+    var title: String
+    var link: String
+    /// название упражнения, к которому привязано видео (nil — без привязки)
+    var exercise: String?
+    var added: Date = Date()
+
+    var url: URL? {
+        let t = link.trimmingCharacters(in: .whitespacesAndNewlines)
+        return URL(string: t.hasPrefix("http") ? t : "https://" + t)
+    }
+
+    var source: HackSource {
+        guard let u = url, let host = u.host?.lowercased() else { return .other }
+        let parts = u.pathComponents.filter { $0 != "/" }
+        if host.contains("youtu.be"), let first = parts.first {
+            return .youtube(id: first)
+        }
+        if host.contains("youtube.com") {
+            if let v = URLComponents(url: u, resolvingAgainstBaseURL: false)?
+                .queryItems?.first(where: { $0.name == "v" })?.value {
+                return .youtube(id: v)
+            }
+            if parts.count >= 2, ["shorts", "embed", "live"].contains(parts[0]) {
+                return .youtube(id: parts[1])
+            }
+        }
+        if host.contains("instagram.com"), parts.count >= 2,
+           ["reel", "reels", "p", "tv"].contains(parts[0]) {
+            let kind = parts[0] == "reels" ? "reel" : parts[0]
+            if let e = URL(string: "https://www.instagram.com/\(kind)/\(parts[1])/embed/") {
+                return .instagram(embed: e)
+            }
+        }
+        return .other
+    }
+
+    var isInstagram: Bool {
+        if case .instagram = source { return true }
+        return false
+    }
+
+    var thumbnail: URL? {
+        if case .youtube(let id) = source {
+            return URL(string: "https://img.youtube.com/vi/\(id)/hqdefault.jpg")
+        }
+        return nil
+    }
+
+    /// Что открывать во встроенном плеере
+    var playerURL: URL? {
+        switch source {
+        case .youtube(let id): return URL(string: "https://m.youtube.com/watch?v=\(id)")
+        case .instagram(let embed): return embed
+        case .other: return url
+        }
     }
 }
 
