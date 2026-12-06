@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
 import kotlin.math.ceil
 
@@ -41,6 +42,7 @@ fun WorkoutScreen(store: Store, workoutId: String, onBack: () -> Unit) {
     var renameFor by remember { mutableStateOf<Exercise?>(null) }
     var videoFor by remember { mutableStateOf<Exercise?>(null) }
     var hacksFor by remember { mutableStateOf<String?>(null) }
+    var libFor by remember { mutableStateOf<String?>(null) }
     var showAdd by remember { mutableStateOf(false) }
 
     val w = store.workout(workoutId) ?: return
@@ -84,7 +86,8 @@ fun WorkoutScreen(store: Store, workoutId: String, onBack: () -> Unit) {
                             onEditSet = { s -> editing = EditTarget(e, s) },
                             onRename = { renameFor = e },
                             onVideo = { videoFor = e },
-                            onHacks = { hacksFor = e.name }
+                            onHacks = { hacksFor = e.name },
+                            onLibrary = { libFor = e.name }
                         )
                     }
                 }
@@ -170,6 +173,12 @@ fun WorkoutScreen(store: Store, workoutId: String, onBack: () -> Unit) {
         )
     }
 
+    libFor?.let { name ->
+        Dialog(onDismissRequest = { libFor = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            LibraryScreen(store, initialQuery = Library.query(name), onClose = { libFor = null })
+        }
+    }
+
     hacksFor?.let { name ->
         ExerciseHacksDialog(store, name, onDismiss = { hacksFor = null })
     }
@@ -232,7 +241,8 @@ private fun ExerciseCard(
     onEditSet: (SetEntry) -> Unit,
     onRename: () -> Unit,
     onVideo: () -> Unit,
-    onHacks: () -> Unit
+    onHacks: () -> Unit,
+    onLibrary: () -> Unit
 ) {
     val ctx = LocalContext.current
     val textColor = if (dark) Color.White else C.ink
@@ -325,6 +335,8 @@ private fun ExerciseCard(
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("Переименовать") }, onClick = { menu = false; onRename() })
                     DropdownMenuItem(text = { Text("Своё видео с техникой") }, onClick = { menu = false; onVideo() })
+                    DropdownMenuItem(text = { Text("Найти в справочнике (фото, мышцы)") },
+                        onClick = { menu = false; onLibrary() })
                     DropdownMenuItem(
                         text = { Text(if (exercise.kind == Kind.MAIN) "Перенести в аксессуары" else "Перенести в основу") },
                         onClick = { menu = false; store.toggleMain(workoutId, exercise.id) }

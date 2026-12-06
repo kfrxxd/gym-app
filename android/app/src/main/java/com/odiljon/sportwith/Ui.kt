@@ -38,7 +38,7 @@ object C {
     val grad: Brush = Brush.linearGradient(listOf(Color(0xFFFF9E29), Color(0xFFFF6B00)))
 }
 
-enum class Tab { PROGRAM, HACKS, STATS }
+enum class Tab { PROGRAM, HACKS, LIBRARY, STATS }
 
 @Composable
 fun App(store: Store) {
@@ -67,6 +67,7 @@ fun App(store: Store) {
                 when (tab) {
                     Tab.PROGRAM -> HomeScreen(store, onOpen = { openId = it })
                     Tab.HACKS -> HacksScreen(store)
+                    Tab.LIBRARY -> LibraryScreen(store)
                     Tab.STATS -> StatsScreen(store)
                 }
                 FloatingBar(
@@ -82,6 +83,9 @@ fun App(store: Store) {
                         .align(Alignment.BottomCenter)
                         .padding(horizontal = 18.dp, vertical = 14.dp)
                 )
+            }
+            if (store.alarmRinging) {
+                AlarmScreen(store.restName) { store.stopAlarm() }
             }
         }
     }
@@ -100,6 +104,7 @@ fun FloatingBar(tab: Tab, onTab: (Tab) -> Unit, onPlay: () -> Unit, modifier: Mo
         ) {
             BarButton(tab == Tab.PROGRAM, Icons.Filled.Home, "Программа") { onTab(Tab.PROGRAM) }
             BarButton(tab == Tab.HACKS, Icons.Filled.PlayArrow, "Лайфхаки") { onTab(Tab.HACKS) }
+            BarButton(tab == Tab.LIBRARY, Icons.Filled.Search, "База") { onTab(Tab.LIBRARY) }
             BarButton(tab == Tab.STATS, Icons.Filled.DateRange, "Прогресс") { onTab(Tab.STATS) }
         }
         Spacer(Modifier.weight(1f))
@@ -126,7 +131,7 @@ private fun BarButton(selected: Boolean, icon: ImageVector, title: String, onCli
             .clip(CircleShape)
             .background(if (selected) C.bg else Color.Transparent)
             .clickable { onClick() }
-            .padding(horizontal = if (selected) 16.dp else 13.dp),
+            .padding(horizontal = if (selected) 14.dp else 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(icon, contentDescription = title, tint = if (selected) C.ink else Color.White.copy(alpha = 0.7f),

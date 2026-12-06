@@ -8,6 +8,7 @@ final class Store: ObservableObject {
     @Published var restEnd: Date?
     @Published var restTotal: Int = 0
     @Published var restName: String = ""
+    @Published var alarmRinging = false
     var restWorkoutID: UUID?
     var restExerciseID: UUID?
     @Published var homePath: [UUID] = []
@@ -68,6 +69,13 @@ final class Store: ObservableObject {
         }
         if !progress.backfilled { backfillLog() }
         syncTabOrder()
+        TimerSound.onRing = { [weak self] in
+            self?.restEnd = nil
+            self?.alarmRinging = true
+        }
+        NotificationCenter.default.addObserver(forName: NotificationHandler.stopNotice, object: nil, queue: .main) { [weak self] _ in
+            self?.stopAlarm()
+        }
     }
 
     private func saveHacks() {
@@ -601,8 +609,10 @@ final class Store: ObservableObject {
         restExerciseID = exercise
         restName = name
         restTotal = seconds
+        alarmRinging = false
         let end = Date().addingTimeInterval(TimeInterval(seconds))
         restEnd = end
+        TimerSound.arm(after: TimeInterval(seconds))
         scheduleNotification(at: end)
     }
 
@@ -616,13 +626,24 @@ final class Store: ObservableObject {
 
     func stopRest() {
         restEnd = nil
+        alarmRinging = false
         TimerSound.stop()
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["rest"])
     }
 
+    /// Время вышло, приложение открыто: сигнал уже звучит (поставлен заранее)
     func finishRest() {
         restEnd = nil
-        TimerSound.play()
+        alarmRinging = true
+    }
+
+    /// Выключить звонок
+    func stopAlarm() {
+        alarmRinging = false
+        TimerSound.stop()
+        let c = UNUserNotificationCenter.current()
+        c.removePendingNotificationRequests(withIdentifiers: ["rest"])
+        c.removeDeliveredNotifications(withIdentifiers: ["rest"])
     }
 
     func requestNotifications() {
@@ -635,7 +656,9 @@ final class Store: ObservableObject {
         let content = UNMutableNotificationContent()
         content.title = "Отдых окончен"
         content.body = restName.isEmpty ? "Пора на следующий подход" : "Следующий подход: \(restName)"
-        content.sound = UNNotificationSound(named: UNNotificationSoundName("timer_sound.wav"))
+        // звук играет само приложение (громкость медиа); уведомление — для кнопки «Стоп»
+        content.sound = nil
+        content.categoryIdentifier = "REST"
         let interval = max(1, date.timeIntervalSinceNow)
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: interval, repeats: false)
         let request = UNNotificationRequest(identifier: "rest", content: content, trigger: trigger)

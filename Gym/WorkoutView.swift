@@ -259,6 +259,7 @@ struct ExerciseCard: View {
     @Environment(\.openURL) private var openURL
     @State private var showHacks = false
     @State private var showRest = false
+    @State private var showLib = false
 
     private var allDone: Bool { exercise.doneCount == exercise.sets.count }
     private var hackCount: Int { store.hacks(for: exercise.name).count }
@@ -368,6 +369,11 @@ struct ExerciseCard: View {
                         Label("Своё видео с техникой", systemImage: "play.rectangle")
                     }
                     Button {
+                        showLib = true
+                    } label: {
+                        Label("Найти в справочнике (фото, мышцы)", systemImage: "figure.strengthtraining.traditional")
+                    }
+                    Button {
                         store.toggleMain(workoutID, exercise.id)
                     } label: {
                         Label(exercise.kind == .main ? "Перенести в аксессуары" : "Перенести в основу",
@@ -436,6 +442,10 @@ struct ExerciseCard: View {
         }
         .sheet(isPresented: $showHacks) {
             ExerciseHacksSheet(exerciseName: exercise.name)
+                .environmentObject(store)
+        }
+        .sheet(isPresented: $showLib) {
+            LibraryView(initialQuery: Library.query(from: exercise.name), showsClose: true)
                 .environmentObject(store)
         }
     }
@@ -672,7 +682,6 @@ struct RestTimerBar: View {
         .onReceive(tick) { t in
             now = t
             if let end = store.restEnd, t >= end {
-                UINotificationFeedbackGenerator().notificationOccurred(.warning)
                 store.finishRest()
             }
         }

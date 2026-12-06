@@ -10,7 +10,10 @@ struct GymApp: App {
                 .environmentObject(store)
                 .preferredColorScheme(.light)
                 .tint(Theme.orange)
-                .onAppear { store.requestNotifications() }
+                .onAppear {
+                    NotificationHandler.shared.register()
+                    store.requestNotifications()
+                }
         }
     }
 }
@@ -18,6 +21,7 @@ struct GymApp: App {
 enum AppTab {
     case program
     case hacks
+    case library
     case stats
 }
 
@@ -33,6 +37,8 @@ struct RootView: View {
                     HomeView()
                 case .hacks:
                     HacksView()
+                case .library:
+                    LibraryView()
                 case .stats:
                     StatsView()
                 }
@@ -45,6 +51,12 @@ struct RootView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+        .overlay {
+            if store.alarmRinging {
+                AlarmOverlay()
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: store.alarmRinging)
         .animation(.spring(response: 0.35), value: store.homePath.isEmpty)
     }
 }
@@ -58,6 +70,7 @@ struct FloatingBar: View {
             HStack(spacing: 4) {
                 barButton(.program, icon: "house.fill", title: "Программа")
                 barButton(.hacks, icon: "play.rectangle.fill", title: "Лайфхаки")
+                barButton(.library, icon: "figure.strengthtraining.traditional", title: "База")
                 barButton(.stats, icon: "chart.bar.fill", title: "Прогресс")
             }
             .padding(6)
@@ -98,7 +111,7 @@ struct FloatingBar: View {
                 }
             }
             .foregroundColor(selected ? Theme.ink : Color.white.opacity(0.7))
-            .padding(.horizontal, selected ? 16 : 14)
+            .padding(.horizontal, selected ? 14 : 12)
             .frame(height: 46)
             .background(Capsule().fill(selected ? Theme.bg : Color.clear))
         }

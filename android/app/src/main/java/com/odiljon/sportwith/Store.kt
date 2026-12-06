@@ -32,6 +32,8 @@ class Store(private val ctx: Context) {
         private set
     var restName by mutableStateOf("")
         private set
+    var alarmRinging by mutableStateOf(false)
+        private set
     private var restWorkoutId: String? = null
     private var restExerciseId: String? = null
 
@@ -416,15 +418,25 @@ class Store(private val ctx: Context) {
     // ---------- rest timer ----------
 
     private fun alarmIntent(): PendingIntent = PendingIntent.getBroadcast(
-        ctx, 1, Intent(ctx, RestReceiver::class.java),
+        ctx, 1, Intent(ctx, RestReceiver::class.java).putExtra("name", restName),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
 
+    /** Точный будильник: срабатывает вовремя даже при выключенном экране */
     private fun scheduleAlarm(at: Long) {
         try {
             val am = ctx.getSystemService(AlarmManager::class.java) ?: return
-            am.cancel(alarmIntent())
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, alarmIntent())
+            val pi = alarmIntent()
+            am.cancel(pi)
+            val canExact = android.os.Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()
+            if (canExact) {
+                val show = PendingIntent.getActivity(
+                    ctx, 3, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+                )
+                am.setAlarmClock(AlarmManager.AlarmClockInfo(at, show), pi)
+            } else {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+            }
         } catch (_: Exception) {
         }
     }
@@ -461,8 +473,15 @@ class Store(private val ctx: Context) {
 
     fun stopRest() {
         restEnd = null
+        alarmRinging = false
         TimerSound.stop()
         cancelAlarm()
+    }
+
+    /** Выключить звонок */
+    fun stopAlarm() {
+        alarmRinging = false
+        stopAlarmEverywhere(ctx)
     }
 
     /** Время вышло, пока приложение свёрнуто: сигнал даст уведомление */
@@ -473,6 +492,7 @@ class Store(private val ctx: Context) {
     fun finishRest() {
         restEnd = null
         cancelAlarm()
+        alarmRinging = true
         TimerSound.play(ctx)
     }
 
@@ -647,5 +667,6 @@ class Store(private val ctx: Context) {
     init {
         if (!progress.backfilled) backfillLog()
         syncTabOrder()
+        AppState.alarmStopped = { alarmRinging = false }
     }
 }
