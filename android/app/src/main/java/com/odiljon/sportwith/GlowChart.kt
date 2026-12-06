@@ -15,7 +15,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -82,19 +86,18 @@ fun TonnageGlowCard(history: List<Workout>) {
             .background(Brush.verticalGradient(listOf(Color(0xFF17171A), Color(0xFF2A0F08))))
             .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(30.dp))
     ) {
-        Row(Modifier.padding(start = 20.dp, end = 16.dp, top = 22.dp), verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f)) {
-                Text("ТОННАЖ · ВСЕГО", color = Color.White.copy(alpha = 0.9f), fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp)
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(if (total >= 1000) String.format("%.1f", total / 1000) else "${total.roundToInt()}",
-                        color = Color.White, fontSize = 60.sp, fontWeight = FontWeight.SemiBold)
-                    Text(if (total >= 1000) " т" else " кг", color = Color.White.copy(alpha = 0.6f), fontSize = 22.sp,
-                        fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 10.dp))
-                }
+        Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp)) {
+            Text("ПОДНЯТО ЗА ВСЁ ВРЕМЯ", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp)
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(if (total >= 1000) String.format("%.1f", total / 1000) else "${total.roundToInt()}",
+                    color = Color.White, fontSize = 52.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(if (total >= 1000) " т" else " кг", color = Color.White.copy(alpha = 0.55f), fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 10.dp))
             }
             Row(
                 Modifier
+                    .padding(top = 6.dp)
                     .clip(CircleShape)
                     .background(Color.White.copy(alpha = 0.08f))
                     .padding(3.dp)
@@ -105,25 +108,26 @@ fun TonnageGlowCard(history: List<Workout>) {
         }
 
         if (history.isEmpty()) {
-            Box(Modifier.fillMaxWidth().height(200.dp).padding(20.dp), contentAlignment = Alignment.Center) {
-                Text("Заверши первую тренировку — здесь загорится график.", color = Color.White.copy(alpha = 0.5f),
-                    fontSize = 13.sp)
+            Box(Modifier.fillMaxWidth().height(260.dp).padding(top = 4.dp), contentAlignment = Alignment.Center) {
+                GlowLineChart(listOf(3.0, 5.0, 4.0, 6.0, 5.5, 8.0, 7.0, 7.5, 6.0, 6.5, 6.2, 5.0), monthsRu, null, {},
+                    Modifier.fillMaxSize().alpha(0.25f), format = { "пример" })
+                Text("Заверши первую тренировку —\nи здесь загорится твой график", color = Color.White.copy(alpha = 0.85f),
+                    fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
             }
         } else {
             GlowLineChart(values, labels, selected, { selected = it },
                 Modifier
                     .fillMaxWidth()
-                    .height(300.dp)
-                    .padding(top = 8.dp))
+                    .height(260.dp)
+                    .padding(top = 4.dp))
         }
 
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DarkStat("Тренировок", "${history.size}", Modifier.weight(1f))
             DarkStat("Лучшая", fmtTon(history.maxOfOrNull { it.tonnage } ?: 0.0), Modifier.weight(1f))
             DarkStat("В среднем", fmtTon(if (history.isEmpty()) 0.0 else total / history.size), Modifier.weight(1f))
         }
 
-        TickerStrip()
     }
 }
 
@@ -160,20 +164,22 @@ private fun DarkStat(title: String, value: String, modifier: Modifier) {
 @Composable
 private fun TickerStrip() {
     val year = Calendar.getInstance().get(Calendar.YEAR)
-    Row(
+    Box(
         Modifier
             .fillMaxWidth()
-            .height(46.dp)
-            .background(Brush.horizontalGradient(listOf(Color(0xFFBF400D), Color(0xFFF28C59))))
-            .padding(start = 20.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .height(40.dp)
+            .clipToBounds()
+            .background(Brush.horizontalGradient(listOf(Color(0xFFBF400D), Color(0xFFF28C59)))),
+        contentAlignment = Alignment.CenterStart
     ) {
-        repeat(3) {
-            Text("SPORTWITH ", color = Color.Black.copy(alpha = 0.85f), fontSize = 17.sp,
-                fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic, maxLines = 1, softWrap = false)
-            Text("ГОД В СПОРТЕ $year   ", color = Color.Black.copy(alpha = 0.85f), fontSize = 15.sp,
-                fontWeight = FontWeight.Bold, letterSpacing = 1.sp, maxLines = 1, softWrap = false)
-        }
+        Text(
+            buildString { repeat(3) { append("SPORTWITH   ГОД В СПОРТЕ $year   ") } },
+            color = Color.Black.copy(alpha = 0.85f), fontSize = 14.sp, fontWeight = FontWeight.Black,
+            fontStyle = FontStyle.Italic, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip,
+            modifier = Modifier
+                .wrapContentWidth(Alignment.Start, unbounded = true)
+                .padding(start = 18.dp)
+        )
     }
 }
 
@@ -183,7 +189,8 @@ fun GlowLineChart(
     labels: List<String>,
     selected: Int?,
     onSelect: (Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    format: (Double) -> String = ::fmtTon
 ) {
     val n = values.size
     var widthPx by remember { mutableStateOf(0f) }
@@ -270,7 +277,7 @@ fun GlowLineChart(
                 textSize = 20.sp.toPx()
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             }
-            val text = fmtTon(values[sel])
+            val text = format(values[sel])
             val tw = tp.measureText(text)
             val gap = 28.dp.toPx()
             val tx = if (px + gap + tw > w - 8.dp.toPx()) px - gap - tw else px + gap

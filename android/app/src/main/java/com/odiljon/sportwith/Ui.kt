@@ -131,14 +131,14 @@ private fun BarButton(selected: Boolean, icon: ImageVector, title: String, onCli
             .clip(CircleShape)
             .background(if (selected) C.bg else Color.Transparent)
             .clickable { onClick() }
-            .padding(horizontal = if (selected) 14.dp else 11.dp),
+            .padding(horizontal = if (selected) 13.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(icon, contentDescription = title, tint = if (selected) C.ink else Color.White.copy(alpha = 0.7f),
             modifier = Modifier.size(20.dp))
         if (selected) {
             Spacer(Modifier.width(6.dp))
-            Text(title, color = C.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text(title, color = C.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
         }
     }
 }

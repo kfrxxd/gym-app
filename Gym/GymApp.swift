@@ -107,11 +107,13 @@ struct FloatingBar: View {
                     .font(.system(size: 15, weight: .semibold))
                 if selected {
                     Text(title)
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.system(size: 13, weight: .semibold))
+                        .lineLimit(1)
+                        .fixedSize()
                 }
             }
             .foregroundColor(selected ? Theme.ink : Color.white.opacity(0.7))
-            .padding(.horizontal, selected ? 14 : 12)
+            .padding(.horizontal, selected ? 13 : 10)
             .frame(height: 46)
             .background(Capsule().fill(selected ? Theme.bg : Color.clear))
         }

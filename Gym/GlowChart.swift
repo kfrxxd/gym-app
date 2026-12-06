@@ -7,7 +7,7 @@ struct TonnageGlowCard: View {
     @State private var byMonth = false
     @State private var selected: Int?
 
-    private static let months = ["ЯНВ", "ФЕВ", "МАР", "АПР", "МАЙ", "ИЮН", "ИЮЛ", "АВГ", "СЕН", "ОКТ", "НОЯ", "ДЕК"]
+    static let months = ["ЯНВ", "ФЕВ", "МАР", "АПР", "МАЙ", "ИЮН", "ИЮЛ", "АВГ", "СЕН", "ОКТ", "НОЯ", "ДЕК"]
 
     private var series: (values: [Double], labels: [String]) {
         if byMonth {
@@ -44,41 +44,47 @@ struct TonnageGlowCard: View {
     var body: some View {
         let s = series
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("ТОННАЖ · ВСЕГО")
-                        .font(.system(size: 13, weight: .semibold))
-                        .tracking(1.5)
-                        .foregroundColor(.white.opacity(0.9))
-                    Text(total >= 1000 ? String(format: "%.1f", total / 1000) : "\(Int(total))")
-                        .font(.system(size: 64, weight: .semibold).monospacedDigit())
-                        .tracking(-2)
-                        .foregroundColor(.white)
-                    + Text(total >= 1000 ? " т" : " кг")
-                        .font(.system(size: 24, weight: .semibold))
-                        .foregroundColor(.white.opacity(0.6))
-                }
-                Spacer()
+            VStack(alignment: .leading, spacing: 4) {
+                Text("ПОДНЯТО ЗА ВСЁ ВРЕМЯ")
+                    .font(.system(size: 12, weight: .semibold))
+                    .tracking(1.5)
+                    .foregroundColor(.white.opacity(0.85))
+                Text(total >= 1000 ? String(format: "%.1f", total / 1000) : "\(Int(total))")
+                    .font(.system(size: 54, weight: .semibold).monospacedDigit())
+                    .tracking(-2)
+                    .foregroundColor(.white)
+                + Text(total >= 1000 ? " т" : " кг")
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.55))
                 HStack(spacing: 2) {
                     modeButton("Тренировки", !byMonth) { byMonth = false; selected = nil }
                     modeButton("Месяцы", byMonth) { byMonth = true; selected = nil }
                 }
                 .padding(3)
                 .background(Capsule().fill(Color.white.opacity(0.08)))
+                .padding(.top, 6)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 20)
-            .padding(.top, 22)
+            .padding(.top, 20)
 
             if history.isEmpty {
-                Text("Заверши первую тренировку — здесь загорится график.")
-                    .font(.footnote)
-                    .foregroundColor(.white.opacity(0.5))
-                    .padding(20)
-                    .frame(height: 220, alignment: .center)
+                ZStack {
+                    GlowLineChart(values: [3, 5, 4, 6, 5.5, 8, 7, 7.5, 6, 6.5, 6.2, 5],
+                                  labels: TonnageGlowCard.months, selected: .constant(nil), format: { _ in "пример" })
+                        .opacity(0.25)
+                        .allowsHitTesting(false)
+                    Text("Заверши первую тренировку —\nи здесь загорится твой график")
+                        .font(.system(size: 15, weight: .semibold))
+                        .multilineTextAlignment(.center)
+                        .foregroundColor(.white.opacity(0.85))
+                }
+                .frame(height: 260)
+                .padding(.top, 4)
             } else {
                 GlowLineChart(values: s.values, labels: s.labels, selected: $selected, format: TonnageGlowCard.fmt)
-                    .frame(height: 300)
-                    .padding(.top, 8)
+                    .frame(height: 260)
+                    .padding(.top, 4)
             }
 
             HStack(spacing: 8) {
@@ -87,10 +93,11 @@ struct TonnageGlowCard: View {
                 darkStat("В среднем", TonnageGlowCard.fmt(history.isEmpty ? 0 : total / Double(history.count)))
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 14)
+            .padding(.top, 14)
+            .padding(.bottom, 18)
 
-            TickerStrip()
         }
+        .frame(maxWidth: .infinity)
         .background(
             LinearGradient(colors: [Color(red: 0.09, green: 0.09, blue: 0.1), Color(red: 0.16, green: 0.06, blue: 0.03)],
                            startPoint: .top, endPoint: .bottom)
@@ -133,25 +140,27 @@ struct TonnageGlowCard: View {
 struct TickerStrip: View {
     var body: some View {
         let year = Calendar.current.component(.year, from: Date())
-        HStack(spacing: 14) {
-            ForEach(0..<3, id: \.self) { _ in
-                Text("SPORTWITH")
-                    .font(.system(size: 17, weight: .black))
-                    .italic()
-                Text("ГОД В СПОРТЕ \(String(year))")
-                    .font(.system(size: 15, weight: .bold))
-                    .tracking(1)
+        LinearGradient(colors: [Color(red: 0.75, green: 0.25, blue: 0.05), Color(red: 0.95, green: 0.55, blue: 0.35)],
+                       startPoint: .leading, endPoint: .trailing)
+            .frame(height: 40)
+            .frame(maxWidth: .infinity)
+            .overlay(alignment: .leading) {
+                HStack(spacing: 10) {
+                    ForEach(0..<3, id: \.self) { _ in
+                        Text("SPORTWITH")
+                            .font(.system(size: 15, weight: .black))
+                            .italic()
+                        Text("ГОД В СПОРТЕ \(String(year))")
+                            .font(.system(size: 13, weight: .bold))
+                            .tracking(0.5)
+                    }
+                }
+                .foregroundColor(.black.opacity(0.85))
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.leading, 18)
             }
-        }
-        .foregroundColor(.black.opacity(0.85))
-        .lineLimit(1)
-        .fixedSize()
-        .padding(.leading, 20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: 46)
-        .background(LinearGradient(colors: [Color(red: 0.75, green: 0.25, blue: 0.05), Color(red: 0.95, green: 0.55, blue: 0.35)],
-                                   startPoint: .leading, endPoint: .trailing))
-        .clipped()
+            .clipped()
     }
 }
 
