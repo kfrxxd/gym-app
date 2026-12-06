@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
 import kotlin.math.ceil
 
@@ -41,6 +42,7 @@ fun WorkoutScreen(store: Store, workoutId: String, onBack: () -> Unit) {
     var renameFor by remember { mutableStateOf<Exercise?>(null) }
     var videoFor by remember { mutableStateOf<Exercise?>(null) }
     var hacksFor by remember { mutableStateOf<String?>(null) }
+    var libFor by remember { mutableStateOf<String?>(null) }
     var showAdd by remember { mutableStateOf(false) }
 
     val w = store.workout(workoutId) ?: return
@@ -84,7 +86,8 @@ fun WorkoutScreen(store: Store, workoutId: String, onBack: () -> Unit) {
                             onEditSet = { s -> editing = EditTarget(e, s) },
                             onRename = { renameFor = e },
                             onVideo = { videoFor = e },
-                            onHacks = { hacksFor = e.name }
+                            onHacks = { hacksFor = e.name },
+                            onLibrary = { libFor = e.name }
                         )
                     }
                 }
@@ -170,6 +173,12 @@ fun WorkoutScreen(store: Store, workoutId: String, onBack: () -> Unit) {
         )
     }
 
+    libFor?.let { name ->
+        Dialog(onDismissRequest = { libFor = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            LibraryScreen(store, initialQuery = Library.query(name), onClose = { libFor = null })
+        }
+    }
+
     hacksFor?.let { name ->
         ExerciseHacksDialog(store, name, onDismiss = { hacksFor = null })
     }
@@ -232,7 +241,8 @@ private fun ExerciseCard(
     onEditSet: (SetEntry) -> Unit,
     onRename: () -> Unit,
     onVideo: () -> Unit,
-    onHacks: () -> Unit
+    onHacks: () -> Unit,
+    onLibrary: () -> Unit
 ) {
     val ctx = LocalContext.current
     val textColor = if (dark) Color.White else C.ink
@@ -240,6 +250,7 @@ private fun ExerciseCard(
     val allDone = exercise.doneCount == exercise.sets.size
     val hackCount = store.hacksFor(exercise.name).size
     var menu by remember { mutableStateOf(false) }
+    var showRest by remember { mutableStateOf(false) }
 
     Column(
         Modifier
@@ -268,6 +279,10 @@ private fun ExerciseCard(
                         }
                     }
                 }
+                exercise.bestE1RM?.let { m ->
+                    Text("Макс. на 1 раз ≈ ${Math.round(m)} кг", color = C.orange, fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                }
                 if (exercise.note.isNotEmpty()) {
                     Text(exercise.note, color = subColor, fontSize = 13.sp)
                 }
@@ -282,6 +297,18 @@ private fun ExerciseCard(
                         ) {
                             Text(if (exercise.video == null) "▶ Техника" else "▶ Моё видео",
                                 color = if (dark) Color.Black else Color.White, fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    if (exercise.kind != Kind.STRETCH) {
+                        Box(
+                            Modifier
+                                .clip(CircleShape)
+                                .border(1.dp, subColor, CircleShape)
+                                .clickable { showRest = true }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text("⏱ ${timeStr(exercise.rest)}", color = subColor, fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold)
                         }
                     }
@@ -308,6 +335,12 @@ private fun ExerciseCard(
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("Переименовать") }, onClick = { menu = false; onRename() })
                     DropdownMenuItem(text = { Text("Своё видео с техникой") }, onClick = { menu = false; onVideo() })
+                    DropdownMenuItem(text = { Text("Найти в справочнике (фото, мышцы)") },
+                        onClick = { menu = false; onLibrary() })
+                    DropdownMenuItem(
+                        text = { Text(if (exercise.kind == Kind.MAIN) "Перенести в аксессуары" else "Перенести в основу") },
+                        onClick = { menu = false; store.toggleMain(workoutId, exercise.id) }
+                    )
                     DropdownMenuItem(text = { Text("Добавить подход") },
                         onClick = { menu = false; store.addSet(workoutId, exercise.id) })
                     DropdownMenuItem(text = { Text("Убрать подход") },
@@ -331,6 +364,20 @@ private fun ExerciseCard(
                 onEdit = { onEditSet(s) }
             )
         }
+    }
+
+    if (showRest) {
+        RestPickerDialog(
+            title = exercise.name,
+            initial = exercise.rest,
+            onDismiss = { showRest = false },
+            onSave = { store.setRest(workoutId, exercise.id, it); showRest = false },
+            onStart = { sec ->
+                store.setRest(workoutId, exercise.id, sec)
+                store.startRest(sec, workoutId, exercise.id, exercise.name)
+                showRest = false
+            }
+        )
     }
 }
 
@@ -520,13 +567,18 @@ fun RestTimerBar(store: Store, modifier: Modifier = Modifier) {
     val end = store.restEnd ?: return
     val ctx = LocalContext.current
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    var showPicker by remember { mutableStateOf(false) }
 
     LaunchedEffect(end) {
         while (true) {
             now = System.currentTimeMillis()
             if (now >= end) {
-                vibrate(ctx, 500)
-                store.finishRest()
+                if (AppState.foreground) {
+                    vibrate(ctx, 500)
+                    store.finishRest()
+                } else {
+                    store.clearRestSilently()
+                }
                 break
             }
             delay(250)
@@ -566,12 +618,101 @@ fun RestTimerBar(store: Store, modifier: Modifier = Modifier) {
             Text("⏱", fontSize = 14.sp)
         }
         Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            TechLabel("Отдых", color = Color.White.copy(alpha = 0.5f))
-            Text(timeStr(leftSec), color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
+        Column(
+            Modifier
+                .weight(1f)
+                .clickable { showPicker = true }
+        ) {
+            TechLabel(if (store.restName.isEmpty()) "Отдых" else "Отдых · ${store.restName}",
+                color = Color.White.copy(alpha = 0.5f))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(timeStr(leftSec), color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.width(6.dp))
+                Text("✎", color = C.orange, fontSize = 16.sp)
+            }
         }
-        Pill("+30") { store.addRest(30) }
-        Spacer(Modifier.width(8.dp))
-        Pill("✕") { store.stopRest() }
+        Pill("Стоп") { store.stopRest() }
+    }
+
+    if (showPicker) {
+        RestPickerDialog(
+            title = store.restName.ifEmpty { "Текущий отдых" },
+            initial = store.restTotal,
+            startLabel = "Запустить заново",
+            onDismiss = { showPicker = false },
+            onSave = { store.setCurrentRest(it); showPicker = false },
+            onStart = { store.setCurrentRest(it); showPicker = false }
+        )
+    }
+}
+
+/** Выбор точного времени отдыха: минуты и секунды */
+@Composable
+fun RestPickerDialog(
+    title: String,
+    initial: Int,
+    startLabel: String = "Сохранить и запустить",
+    onDismiss: () -> Unit,
+    onSave: (Int) -> Unit,
+    onStart: ((Int) -> Unit)? = null
+) {
+    var minutes by remember { mutableStateOf((initial / 60).coerceIn(0, 59)) }
+    var seconds by remember { mutableStateOf(initial % 60) }
+    val total = minutes * 60 + seconds
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(28.dp))
+                .background(C.bg)
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            TechLabel("Таймер отдыха", color = C.orange)
+            Text(title, color = C.ink, fontSize = 19.sp, fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center, maxLines = 2)
+            Text(timeStr(total), color = C.ink, fontSize = 52.sp, fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                TimeField("Минуты", minutes, 59, Modifier.weight(1f)) { minutes = it }
+                TimeField("Секунды", seconds, 59, Modifier.weight(1f)) { seconds = it }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(60, 90, 120, 180, 300).forEach { v ->
+                    Pill(timeStr(v), dark = false) {
+                        minutes = v / 60
+                        seconds = v % 60
+                    }
+                }
+            }
+            if (onStart != null) {
+                PrimaryButton(startLabel) { onStart(total) }
+            }
+            PrimaryButton("Сохранить", dark = true) { onSave(total) }
+        }
+    }
+}
+
+@Composable
+private fun TimeField(label: String, value: Int, max: Int, modifier: Modifier, onChange: (Int) -> Unit) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(C.ink)
+            .padding(vertical = 12.dp, horizontal = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        TechLabel(label, color = Color.White.copy(alpha = 0.5f))
+        Text(two(value), color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.SemiBold)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Pill("−") { onChange(if (value <= 0) max else value - 1) }
+            Pill("+") { onChange(if (value >= max) 0 else value + 1) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Pill("−10") { onChange((value - 10).coerceAtLeast(0)) }
+            Pill("+10") { onChange((value + 10).coerceAtMost(max)) }
+        }
     }
 }

@@ -109,6 +109,113 @@ object PdfExporter {
         return value
     }
 
+    /** Кратко про подходы: «4×5 · 62,5 кг», «1×3 · 60 кг + 1×2 · 62,5 кг», «3×макс» */
+    fun setsSummary(e: Exercise): String {
+        val groups = mutableListOf<Pair<SetEntry, Int>>()
+        for (s in e.sets) {
+            val last = groups.lastOrNull()
+            if (last != null && last.first.weight == s.weight && last.first.target == s.target) {
+                groups[groups.size - 1] = last.first to (last.second + 1)
+            } else {
+                groups.add(s to 1)
+            }
+        }
+        return groups.joinToString("   +   ") { (s, n) ->
+            val reps = when {
+                s.isMax -> "макс"
+                e.unit == SetUnit.SECONDS -> if (s.target >= 60) "${timeStr(s.target)} мин" else "${s.target} сек"
+                else -> "${s.target}"
+            }
+            var text = "$n×$reps"
+            if (e.unit == SetUnit.REPS) {
+                text += when {
+                    s.weight <= 0 -> " · свой вес"
+                    e.perDumbbell -> " · ${fmtKg(s.weight)} кг ×2"
+                    else -> " · ${fmtKg(s.weight)} кг"
+                }
+            }
+            text
+        }
+    }
+
+    /** Весь план одним PDF — чтобы делиться полностью, а не по одной тренировке */
+    fun makePlan(ctx: Context, workouts: List<Workout>, name: String, notes: String = "", telegram: String = TELEGRAM): File? {
+        val doc = PdfDocument()
+        return try {
+            val p = Writer(doc)
+            val m = p.margin
+            val cw = p.contentW
+            p.newPage()
+
+            val header = RectF(m, m, m + cw, m + 118f)
+            p.roundRect(header, 22f, INK)
+            p.text("SPORTWITH · ПЛАН ТРЕНИРОВОК", m + 22, m + 20, cw - 44, 11f, ORANGE, bold = true, spacing = 0.2f)
+            p.text(name, m + 22, m + 42, cw - 44, 24f, WHITE, bold = true)
+            val total = workouts.sumOf { it.exercises.size }
+            p.text("${workouts.size} тренировок · $total упражнений   ·   Telegram $telegram",
+                m + 22, m + 84, cw - 44, 12f, WHITE_DIM)
+            p.y = header.bottom + 20f
+
+            val trimmedNotes = notes.trim()
+            if (trimmedNotes.isNotEmpty()) {
+                p.ensure(60f)
+                p.text("ПРИМЕЧАНИЯ", m, p.y, cw, 10f, ORANGE, bold = true, mono = true, spacing = 0.15f)
+                p.y += 18f
+                for (para in trimmedNotes.split("\n")) {
+                    if (para.isBlank()) continue
+                    p.ensure(14f * (1 + para.length / 95) + 8f)
+                    p.y += p.text(para, m, p.y, cw, 10.5f, INK) + 7f
+                }
+                p.y += 12f
+            }
+
+            for (w in workouts) {
+                p.ensure(70f)
+                val card = RectF(m, p.y, m + cw, p.y + 44f)
+                p.roundRect(card, 14f, WHITE)
+                p.text(two(w.number), m + 14, p.y + 13, 30f, 14f, ORANGE, bold = true, mono = true)
+                p.text(w.title, m + 46, p.y + 12, cw - 200, 15f, INK, bold = true)
+                p.text(if (w.legDay) "ДЕНЬ НОГ" else "ВЕРХ", m, p.y + 16, cw - 14, 9f, MUTED, bold = true,
+                    mono = true, align = Layout.Alignment.ALIGN_OPPOSITE)
+                p.y += 54f
+
+                if (w.exercises.isEmpty()) {
+                    p.text("Пока без упражнений", m + 14, p.y, cw - 28, 11f, MUTED)
+                    p.y += 20f
+                }
+                for (e in w.exercises) {
+                    val noteH = if (e.note.isEmpty()) 0f else 14f
+                    p.ensure(36f + noteH)
+                    val nameH = p.text(e.name, m + 14, p.y, 210f, 12f, INK, bold = e.kind == Kind.MAIN)
+                    val sumH = p.text(setsSummary(e), m + 230, p.y, cw - 244, 11f,
+                        if (e.kind == Kind.MAIN) ORANGE else INK, mono = true)
+                    p.y += maxOf(nameH, sumH) + 2f
+                    if (e.note.isNotEmpty()) {
+                        p.y += p.text(e.note, m + 14, p.y, cw - 28, 9.5f, MUTED)
+                    }
+                    p.y += 6f
+                    p.hLine(m + 14, m + cw - 14, p.y)
+                    p.y += 7f
+                }
+                p.y += 14f
+            }
+
+            p.ensure(30f)
+            p.text("Импорт в приложение: файл .sportwith из «Мой план → Файл плана».  Сделано в SPORTWITH · $telegram",
+                m, p.y, cw, 9f, MUTED, align = Layout.Alignment.ALIGN_CENTER)
+
+            p.finish()
+            val safe = name.replace(Regex("[\\\\/:*?\"<>|]"), "-")
+            val file = File(ctx.cacheDir, "SPORTWITH — $safe.pdf")
+            FileOutputStream(file).use { doc.writeTo(it) }
+            file
+        } catch (e: Exception) {
+            null
+        } finally {
+            doc.close()
+        }
+    }
+
     fun make(ctx: Context, w: Workout, telegram: String = TELEGRAM): File? {
         val doc = PdfDocument()
         return try {

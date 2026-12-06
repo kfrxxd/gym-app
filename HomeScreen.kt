@@ -27,6 +27,7 @@ import kotlin.math.roundToInt
 @Composable
 fun HomeScreen(store: Store, onOpen: (String) -> Unit) {
     var showReset by remember { mutableStateOf(false) }
+    var showPlan by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
 
     Column(
@@ -40,8 +41,22 @@ fun HomeScreen(store: Store, onOpen: (String) -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             BrandLabel()
             Spacer(Modifier.weight(1f))
-            TechLabel("Блок 02")
+            Row(
+                Modifier
+                    .height(34.dp)
+                    .clip(CircleShape)
+                    .background(C.ink)
+                    .clickable { showPlan = true }
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Filled.Menu, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Мой план", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
         }
+        Text(store.planName, color = C.muted, fontSize = 13.sp, maxLines = 1)
+        PlanTabsBar(store, onImport = { showPlan = true })
         Row(verticalAlignment = Alignment.Top) {
             BigTitle(russianDayTitle(), size = 38)
             Spacer(Modifier.width(6.dp))
@@ -52,6 +67,14 @@ fun HomeScreen(store: Store, onOpen: (String) -> Unit) {
         val next = store.nextWorkout
         if (next != null) {
             HeroCard(next) { onOpen(next.id) }
+        } else if (store.workouts.isEmpty()) {
+            Column(Modifier.fillMaxWidth().darkCard(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("📝", fontSize = 30.sp)
+                BigTitle("План пуст", color = Color.White, size = 30)
+                Text("Добавь тренировки или загрузи готовый план в разделе «Мой план».",
+                    color = Color.White.copy(alpha = 0.55f))
+                PrimaryButton("Открыть «Мой план»") { showPlan = true }
+            }
         } else {
             Column(Modifier.fillMaxWidth().darkCard()) {
                 Text("🏆", fontSize = 30.sp)
@@ -61,6 +84,8 @@ fun HomeScreen(store: Store, onOpen: (String) -> Unit) {
         }
 
         BlocksCard(store)
+
+        if (store.planNotes.isNotEmpty()) NotesCard(store.planNotes)
 
         BigTitle("Программа", size = 28)
 
@@ -94,25 +119,17 @@ fun HomeScreen(store: Store, onOpen: (String) -> Unit) {
         }
 
         TextButton(onClick = { showReset = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-            Text("Сбросить программу", color = Color(0xFFD32F2F), fontSize = 13.sp)
+            Text("Полный сброс", color = Color(0xFFD32F2F), fontSize = 13.sp)
         }
         Spacer(Modifier.height(100.dp))
     }
 
+    if (showPlan) {
+        PlanDialog(store, onDismiss = { showPlan = false })
+    }
+
     if (showReset) {
-        AlertDialog(
-            onDismissRequest = { showReset = false },
-            title = { Text("Сбросить программу?") },
-            text = { Text("Все отметки и веса во всех тренировках вернутся к началу.") },
-            confirmButton = {
-                TextButton(onClick = { store.resetProgram(); showReset = false }) {
-                    Text("Сбросить", color = Color(0xFFD32F2F))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showReset = false }) { Text("Отмена", color = C.ink) }
-            }
-        )
+        FullResetDialog(store, onDismiss = { showReset = false })
     }
 }
 
