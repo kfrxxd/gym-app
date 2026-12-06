@@ -30,6 +30,10 @@ class Store(private val ctx: Context) {
         private set
     var restTotal by mutableStateOf(0)
         private set
+    var restName by mutableStateOf("")
+        private set
+    private var restWorkoutId: String? = null
+    private var restExerciseId: String? = null
 
     init {
         workouts = try {
@@ -88,10 +92,32 @@ class Store(private val ctx: Context) {
         prefs.edit().putString("planName", name).apply()
     }
 
+    var planNotes by mutableStateOf(prefs.getString("planNotes", null) ?: "")
+        private set
+
+    fun saveNotes(text: String) {
+        planNotes = text.trim()
+        prefs.edit().putString("planNotes", planNotes).apply()
+    }
+
     fun resetProgram() {
         stopRest()
         setWorkoutsAndSave(Program.make())
         savePlanName(DEFAULT_PLAN_NAME)
+        saveNotes("")
+    }
+
+    /** Импорт: заменить план целиком или добавить тренировки к текущему */
+    fun applyImport(r: ImportResult, replace: Boolean) {
+        if (replace) {
+            replaceProgram(r.workouts)
+            r.name?.takeIf { it.isNotBlank() }?.let { savePlanName(it) }
+            saveNotes(r.notes ?: "")
+        } else {
+            appendProgram(r.workouts)
+            val extra = r.notes
+            if (!extra.isNullOrBlank()) saveNotes(if (planNotes.isEmpty()) extra else planNotes + "\n\n" + extra)
+        }
     }
 
     // ---------- свой план ----------
@@ -99,6 +125,7 @@ class Store(private val ctx: Context) {
     fun newEmptyPlan() {
         replaceProgram(emptyList())
         savePlanName("Мой план")
+        saveNotes("")
     }
 
     fun renamePlan(name: String) {
@@ -181,18 +208,24 @@ class Store(private val ctx: Context) {
 
     fun toggleSet(wid: String, eid: String, sid: String) {
         var restAfter = 0
+        var name = ""
         mutateExercise(wid, eid) { e ->
             val k = e.sets.indexOfFirst { it.id == sid }
             if (k < 0) return@mutateExercise e
             val nowDone = !e.sets[k].done
             val newSets = e.sets.mapIndexed { i, s -> if (i == k) s.copy(done = nowDone) else s }
             if (nowDone) {
-                val isLast = newSets.drop(k + 1).all { it.done }
-                restAfter = if (isLast) minOf(e.rest, 120) else e.rest
+                restAfter = e.rest
+                name = e.name
             }
             e.copy(sets = newSets)
         }
-        if (restAfter > 0) startRest(restAfter)
+        if (restAfter > 0) startRest(restAfter, wid, eid, name)
+    }
+
+    /** Время отдыха для одного упражнения (точное, в секундах) */
+    fun setRest(wid: String, eid: String, seconds: Int) {
+        mutateExercise(wid, eid) { it.copy(rest = maxOf(0, seconds)) }
     }
 
     fun updateSet(wid: String, eid: String, sid: String, weight: Double, reps: Int, applyToNext: Boolean) {
@@ -305,28 +338,43 @@ class Store(private val ctx: Context) {
         }
     }
 
-    fun startRest(seconds: Int) {
+    fun startRest(seconds: Int, wid: String? = null, eid: String? = null, name: String = "") {
+        TimerSound.stop()
+        if (seconds <= 0) {
+            stopRest()
+            return
+        }
+        restWorkoutId = wid
+        restExerciseId = eid
+        restName = name
         restTotal = seconds
         val end = System.currentTimeMillis() + seconds * 1000L
         restEnd = end
         scheduleAlarm(end)
     }
 
-    fun addRest(seconds: Int) {
-        val end = restEnd ?: return
-        val newEnd = end + seconds * 1000L
-        restTotal += seconds
-        restEnd = newEnd
-        scheduleAlarm(newEnd)
+    /** Поставить точное время текущему таймеру и запомнить его для этого упражнения */
+    fun setCurrentRest(seconds: Int) {
+        val w = restWorkoutId
+        val e = restExerciseId
+        if (w != null && e != null) setRest(w, e, seconds)
+        startRest(seconds, w, e, restName)
     }
 
     fun stopRest() {
         restEnd = null
+        TimerSound.stop()
         cancelAlarm()
+    }
+
+    /** Время вышло, пока приложение свёрнуто: сигнал даст уведомление */
+    fun clearRestSilently() {
+        restEnd = null
     }
 
     fun finishRest() {
         restEnd = null
         cancelAlarm()
+        TimerSound.play(ctx)
     }
 }

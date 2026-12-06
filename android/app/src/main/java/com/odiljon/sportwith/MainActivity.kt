@@ -8,6 +8,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -21,11 +23,26 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 
-const val REST_CHANNEL = "rest"
+const val REST_CHANNEL = "rest_sound_v2"
 const val TELEGRAM = "@kojnn"
 const val TELEGRAM_URL = "https://t.me/kojnn"
 
+object AppState {
+    @Volatile
+    var foreground = false
+}
+
 class MainActivity : ComponentActivity() {
+    override fun onResume() {
+        super.onResume()
+        AppState.foreground = true
+    }
+
+    override fun onPause() {
+        super.onPause()
+        AppState.foreground = false
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         createChannel(this)
@@ -44,14 +61,48 @@ class MainActivity : ComponentActivity() {
 
 fun createChannel(ctx: Context) {
     val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+    nm.deleteNotificationChannel("rest")
     val ch = NotificationChannel(REST_CHANNEL, "Таймер отдыха", NotificationManager.IMPORTANCE_HIGH)
     ch.description = "Сигнал, когда отдых между подходами закончился"
+    val sound = Uri.parse("android.resource://${ctx.packageName}/${R.raw.timer_sound}")
+    val attrs = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+        .build()
+    ch.setSound(sound, attrs)
+    ch.enableVibration(true)
     nm.createNotificationChannel(ch)
+}
+
+/** Звук окончания отдыха внутри приложения */
+object TimerSound {
+    private var player: MediaPlayer? = null
+
+    fun play(ctx: Context) {
+        stop()
+        try {
+            val mp = MediaPlayer.create(ctx, R.raw.timer_sound) ?: return
+            mp.setOnCompletionListener { stop() }
+            player = mp
+            mp.start()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun stop() {
+        try {
+            player?.stop()
+            player?.release()
+        } catch (_: Exception) {
+        }
+        player = null
+    }
 }
 
 class RestReceiver : BroadcastReceiver() {
     @SuppressLint("MissingPermission")
     override fun onReceive(context: Context, intent: Intent) {
+        if (AppState.foreground) return
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED

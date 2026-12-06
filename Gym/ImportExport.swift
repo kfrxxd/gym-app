@@ -36,6 +36,8 @@ struct ExFile: Codable {
     var format: String
     var version: Int
     var workouts: [ExWorkout]
+    var name: String?
+    var notes: String?
 }
 
 enum ImportExport {
@@ -108,10 +110,13 @@ enum ImportExport {
         }
     }
 
-    static func exportFile(_ list: [Workout], clean: Bool = true) -> URL? {
+    static func exportFile(_ list: [Workout], clean: Bool = true, name: String? = nil, notes: String? = nil) -> URL? {
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        guard let data = try? enc.encode(toExchange(clean ? cleaned(list) : list)) else { return nil }
+        var file = toExchange(clean ? cleaned(list) : list)
+        file.name = name
+        file.notes = (notes?.isEmpty ?? true) ? nil : notes
+        guard let data = try? enc.encode(file) else { return nil }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("SPORTWITH_programma.sportwith")
         do {
             try data.write(to: url, options: .atomic)
@@ -124,23 +129,27 @@ enum ImportExport {
     // MARK: Импорт
 
     /// PDF, файл .sportwith (JSON) или обычный текст
-    static func importData(_ data: Data) -> [Workout] {
+    static func importData(_ data: Data) -> ImportResult {
         if data.count > 4, let head = String(data: data.prefix(5), encoding: .ascii), head.hasPrefix("%PDF") {
-            guard let doc = PDFDocument(data: data), let text = doc.string else { return [] }
-            return parseText(text)
+            guard let doc = PDFDocument(data: data), let text = doc.string else { return ImportResult(workouts: []) }
+            return parsePlan(text)
+        }
+        if DocxReader.isZip(data) {
+            guard let text = DocxReader.text(data) else { return ImportResult(workouts: []) }
+            return parsePlan(text)
         }
         if let f = try? JSONDecoder().decode(ExFile.self, from: data), !f.workouts.isEmpty {
-            return fromExchange(f)
+            return ImportResult(workouts: fromExchange(f), name: f.name, notes: f.notes)
         }
         if let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .windowsCP1251) {
-            return parseText(text)
+            return parsePlan(text)
         }
-        return []
+        return ImportResult(workouts: [])
     }
 
     // MARK: Разбор текста
 
-    private struct Draft {
+    struct Draft {
         var title: String
         var exercises: [Exercise]
     }
@@ -228,8 +237,16 @@ enum ImportExport {
         return false
     }
 
-    private static func headerTitle(_ low: String, original: String) -> String? {
+    static func headerTitle(_ low: String, original: String) -> String? {
         if low.firstGroups("^(i|ii|iii|iv|v|vi|vii|viii|ix|x|xi|xii)[.)]?$") != nil { return "" }
+        // «1 – ая тренировка», «2-й день», «3 занятие: спина»
+        let numbered = "^(\\d{1,2})\\s*[–—\\-]?\\s*(?:ая|я|ой|ое|й|ый|ий)?\\s*(?:тренировк[а-яё]*|занят[а-яё]*|день)\\s*[:.·—–\\-]*\\s*(.*)$"
+        if let g = low.firstGroups(numbered) {
+            let rest = g[2]
+            if rest.isEmpty { return "" }
+            let tail = String(original.suffix(rest.count))
+            return tail.trimmingCharacters(in: CharacterSet(charactersIn: " :.·—–-"))
+        }
         let p = "^(тренировка|трен\\.|день|day|workout|занятие)\\s*(№|#)?\\s*(\\d+)?\\s*[:.·—–\\-]*\\s*(.*)$"
         if let g = low.firstGroups(p) {
             let rest = g[4]
@@ -337,7 +354,7 @@ enum ImportExport {
                         video: nil)
     }
 
-    private static func kindFor(_ n: String) -> ExerciseKind {
+    static func kindFor(_ n: String) -> ExerciseKind {
         if n.contains("растяж") || n.contains("заминк") { return .stretch }
         if n.contains("присед") || n.contains("жим лёжа") || n.contains("жим лежа") || n.contains("становая") {
             return .main
@@ -358,7 +375,7 @@ enum ImportExport {
         }
     }
 
-    private static func isLegDay(_ ex: [Exercise]) -> Bool {
+    static func isLegDay(_ ex: [Exercise]) -> Bool {
         ex.contains { e in
             let n = e.name.lowercased()
             return n.contains("присед") || n.contains("выпад") || n.contains("икр") || n.contains("ног")

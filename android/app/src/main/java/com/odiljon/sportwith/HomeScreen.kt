@@ -84,6 +84,8 @@ fun HomeScreen(store: Store, onOpen: (String) -> Unit) {
 
         BlocksCard(store)
 
+        if (store.planNotes.isNotEmpty()) NotesCard(store.planNotes)
+
         BigTitle("Программа", size = 28)
 
         store.workouts.forEach { w ->

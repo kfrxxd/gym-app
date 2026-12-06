@@ -7,6 +7,9 @@ final class Store: ObservableObject {
     }
     @Published var restEnd: Date?
     @Published var restTotal: Int = 0
+    @Published var restName: String = ""
+    var restWorkoutID: UUID?
+    var restExerciseID: UUID?
     @Published var homePath: [UUID] = []
     @Published var hacks: [Hack] = [] {
         didSet { saveHacks() }
@@ -104,11 +107,30 @@ final class Store: ObservableObject {
         didSet { UserDefaults.standard.set(planName, forKey: "planName") }
     }
 
+    @Published var planNotes: String = UserDefaults.standard.string(forKey: "planNotes") ?? "" {
+        didSet { UserDefaults.standard.set(planNotes, forKey: "planNotes") }
+    }
+
     func resetProgram() {
         stopRest()
         homePath = []
         workouts = Program.make()
         planName = Store.defaultPlanName
+        planNotes = ""
+    }
+
+    /// Импорт: заменить план целиком или добавить тренировки к текущему
+    func applyImport(_ r: ImportResult, replace: Bool) {
+        if replace {
+            replaceProgram(r.workouts)
+            if let n = r.name, !n.isEmpty { planName = n }
+            planNotes = r.notes ?? ""
+        } else {
+            appendProgram(r.workouts)
+            if let extra = r.notes, !extra.isEmpty {
+                planNotes = planNotes.isEmpty ? extra : planNotes + "\n\n" + extra
+            }
+        }
     }
 
     // MARK: - Свой план
@@ -116,6 +138,7 @@ final class Store: ObservableObject {
     func newEmptyPlan() {
         replaceProgram([])
         planName = "Мой план"
+        planNotes = ""
     }
 
     func renamePlan(_ name: String) {
@@ -203,17 +226,23 @@ final class Store: ObservableObject {
 
     func toggleSet(_ wid: UUID, _ eid: UUID, _ sid: UUID) {
         var restAfter = 0
+        var name = ""
         mutateExercise(wid, eid) { e in
             guard let k = e.sets.firstIndex(where: { $0.id == sid }) else { return }
             e.sets[k].done.toggle()
             if e.sets[k].done {
-                let isLast = e.sets[k...].dropFirst().allSatisfy { $0.done }
-                restAfter = isLast ? min(e.rest, 120) : e.rest
+                restAfter = e.rest
+                name = e.name
             }
         }
         if restAfter > 0 {
-            startRest(restAfter)
+            startRest(restAfter, workout: wid, exercise: eid, name: name)
         }
+    }
+
+    /// Время отдыха для одного упражнения (точное, в секундах)
+    func setRest(_ wid: UUID, _ eid: UUID, seconds: Int) {
+        mutateExercise(wid, eid) { $0.rest = max(0, seconds) }
     }
 
     func updateSet(_ wid: UUID, _ eid: UUID, _ sid: UUID, weight: Double, reps: Int, applyToNext: Bool) {
@@ -289,28 +318,38 @@ final class Store: ObservableObject {
 
     // MARK: - Rest timer
 
-    func startRest(_ seconds: Int) {
+    func startRest(_ seconds: Int, workout: UUID? = nil, exercise: UUID? = nil, name: String = "") {
+        TimerSound.stop()
+        guard seconds > 0 else {
+            stopRest()
+            return
+        }
+        restWorkoutID = workout
+        restExerciseID = exercise
+        restName = name
         restTotal = seconds
         let end = Date().addingTimeInterval(TimeInterval(seconds))
         restEnd = end
         scheduleNotification(at: end)
     }
 
-    func addRest(_ seconds: Int) {
-        guard let end = restEnd else { return }
-        let newEnd = end.addingTimeInterval(TimeInterval(seconds))
-        restTotal += seconds
-        restEnd = newEnd
-        scheduleNotification(at: newEnd)
+    /// Поставить точное время текущему таймеру и запомнить его для этого упражнения
+    func setCurrentRest(_ seconds: Int) {
+        if let w = restWorkoutID, let e = restExerciseID {
+            setRest(w, e, seconds: seconds)
+        }
+        startRest(seconds, workout: restWorkoutID, exercise: restExerciseID, name: restName)
     }
 
     func stopRest() {
         restEnd = nil
+        TimerSound.stop()
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["rest"])
     }
 
     func finishRest() {
         restEnd = nil
+        TimerSound.play()
     }
 
     func requestNotifications() {
@@ -322,8 +361,8 @@ final class Store: ObservableObject {
         center.removePendingNotificationRequests(withIdentifiers: ["rest"])
         let content = UNMutableNotificationContent()
         content.title = "Отдых окончен"
-        content.body = "Пора на следующий подход"
-        content.sound = .default
+        content.body = restName.isEmpty ? "Пора на следующий подход" : "Следующий подход: \(restName)"
+        content.sound = UNNotificationSound(named: UNNotificationSoundName("timer_sound.wav"))
         let interval = max(1, date.timeIntervalSinceNow)
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: interval, repeats: false)
         let request = UNNotificationRequest(identifier: "rest", content: content, trigger: trigger)

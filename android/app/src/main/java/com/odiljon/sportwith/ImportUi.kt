@@ -42,12 +42,12 @@ private const val EXAMPLE = """Тренировка 1: Ноги + Жим
 fun ImportExportCard(store: Store) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var preview by remember { mutableStateOf<List<Workout>?>(null) }
+    var preview by remember { mutableStateOf<ImportResult?>(null) }
     var showText by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
 
-    fun showResult(list: List<Workout>) {
-        if (list.isEmpty()) {
+    fun showResult(list: ImportResult) {
+        if (list.workouts.isEmpty()) {
             Toast.makeText(ctx, "Не нашёл тренировок. Формат: «Жим лёжа 60 5x3»", Toast.LENGTH_LONG).show()
         } else {
             preview = list
@@ -61,9 +61,9 @@ fun ImportExportCard(store: Store) {
                 val list = withContext(Dispatchers.IO) {
                     try {
                         val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                        if (bytes == null) emptyList() else ImportExport.importBytes(ctx, bytes)
+                        if (bytes == null) ImportResult(emptyList()) else ImportExport.importBytes(ctx, bytes)
                     } catch (e: Exception) {
-                        emptyList()
+                        ImportResult(emptyList())
                     }
                 }
                 busy = false
@@ -80,11 +80,11 @@ fun ImportExportCard(store: Store) {
     ) {
         TechLabel("Загрузить план")
         Text(
-            "Из файла .sportwith (от друга или резервной копии), из PDF или из текста. Можно заменить текущий план или добавить к нему.",
+            "Из файла .sportwith (от друга или резервной копии), Word (.docx), PDF или текста — с примечаниями и подсказками. Можно заменить текущий план или добавить к нему.",
             color = C.muted, fontSize = 13.sp
         )
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SmallAction(if (busy) "Читаю…" else "📄 Файл / PDF", Modifier.weight(1f)) {
+            SmallAction(if (busy) "Читаю…" else "📄 Файл / Word / PDF", Modifier.weight(1f)) {
                 if (!busy) picker.launch(arrayOf("*/*"))
             }
             SmallAction("✏️ Текст", Modifier.weight(1f)) { showText = true }
@@ -101,11 +101,11 @@ fun ImportExportCard(store: Store) {
         )
     }
 
-    preview?.let { list ->
+    preview?.let { r ->
         ImportPreviewDialog(
-            list = list,
-            onReplace = { store.replaceProgram(list); preview = null },
-            onAppend = { store.appendProgram(list); preview = null },
+            result = r,
+            onReplace = { store.applyImport(r, replace = true); preview = null },
+            onAppend = { store.applyImport(r, replace = false); preview = null },
             onDismiss = { preview = null }
         )
     }
@@ -126,7 +126,7 @@ private fun SmallAction(text: String, modifier: Modifier, onClick: () -> Unit) {
 }
 
 @Composable
-private fun TextImportDialog(onDismiss: () -> Unit, onParsed: (List<Workout>) -> Unit) {
+private fun TextImportDialog(onDismiss: () -> Unit, onParsed: (ImportResult) -> Unit) {
     val clipboard = LocalClipboardManager.current
     var text by remember { mutableStateOf("") }
     var failed by remember { mutableStateOf(false) }
@@ -173,8 +173,8 @@ private fun TextImportDialog(onDismiss: () -> Unit, onParsed: (List<Workout>) ->
                 Text("Не нашёл упражнений — проверь формат.", color = Color(0xFFD32F2F), fontSize = 13.sp)
             }
             PrimaryButton("Распознать", dark = true) {
-                val list = ImportExport.parseText(text)
-                if (list.isEmpty()) failed = true else onParsed(list)
+                val list = PlanParser.parsePlan(text)
+                if (list.workouts.isEmpty()) failed = true else onParsed(list)
             }
         }
     }
@@ -182,11 +182,12 @@ private fun TextImportDialog(onDismiss: () -> Unit, onParsed: (List<Workout>) ->
 
 @Composable
 private fun ImportPreviewDialog(
-    list: List<Workout>,
+    result: ImportResult,
     onReplace: () -> Unit,
     onAppend: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val list = result.workouts
     val exCount = list.sumOf { it.exercises.size }
     Dialog(onDismissRequest = onDismiss) {
         Column(
@@ -198,6 +199,8 @@ private fun ImportPreviewDialog(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             TechLabel("Найдена программа", color = C.orange)
+            result.name?.let { Text("«$it»", color = C.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+            if (result.notes != null) Text("С примечаниями и подсказками", color = C.orange, fontSize = 13.sp)
             Text("Тренировок: ${list.size}, упражнений: $exCount", color = C.ink, fontSize = 20.sp,
                 fontWeight = FontWeight.SemiBold)
             list.take(5).forEach { w ->

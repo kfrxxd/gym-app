@@ -258,6 +258,7 @@ struct ExerciseCard: View {
 
     @Environment(\.openURL) private var openURL
     @State private var showHacks = false
+    @State private var showRest = false
 
     private var allDone: Bool { exercise.doneCount == exercise.sets.count }
     private var hackCount: Int { store.hacks(for: exercise.name).count }
@@ -301,6 +302,23 @@ struct ExerciseCard: View {
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
                         .background(Capsule().fill(dark ? AnyShapeStyle(Theme.gradient) : AnyShapeStyle(Theme.ink)))
+                    }
+                    .buttonStyle(.plain)
+                }
+                if exercise.kind != .stretch {
+                    Button {
+                        showRest = true
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "timer")
+                                .font(.system(size: 11, weight: .bold))
+                            Text(timeString(exercise.rest))
+                                .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                        }
+                        .foregroundColor(subColor)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Capsule().stroke(subColor.opacity(0.5), lineWidth: 1))
                     }
                     .buttonStyle(.plain)
                 }
@@ -399,6 +417,18 @@ struct ExerciseCard: View {
             RoundedRectangle(cornerRadius: 26, style: .continuous)
                 .stroke(Theme.orange.opacity(allDone ? 0.8 : 0), lineWidth: 1.5)
         )
+        .sheet(isPresented: $showRest) {
+            RestPickerSheet(
+                title: exercise.name,
+                initial: exercise.rest,
+                onSave: { store.setRest(workoutID, exercise.id, seconds: $0) },
+                onStart: { sec in
+                    store.setRest(workoutID, exercise.id, seconds: sec)
+                    store.startRest(sec, workout: workoutID, exercise: exercise.id, name: exercise.name)
+                }
+            )
+            .presentationDetents([.height(560)])
+        }
         .sheet(isPresented: $showHacks) {
             ExerciseHacksSheet(exerciseName: exercise.name)
                 .environmentObject(store)
@@ -575,6 +605,7 @@ struct StepperColumn: View {
 struct RestTimerBar: View {
     @EnvironmentObject var store: Store
     @State private var now = Date()
+    @State private var showPicker = false
     private let tick = Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()
 
     var body: some View {
@@ -595,21 +626,31 @@ struct RestTimerBar: View {
                     }
                     .frame(width: 42, height: 42)
 
-                    VStack(alignment: .leading, spacing: 0) {
-                        TechLabel("Отдых", color: Color.white.opacity(0.5))
-                        Text(timeString(Int(left.rounded(.up))))
-                            .font(.system(size: 28, weight: .semibold).monospacedDigit())
-                            .foregroundColor(.white)
+                    Button {
+                        showPicker = true
+                    } label: {
+                        VStack(alignment: .leading, spacing: 0) {
+                            TechLabel(store.restName.isEmpty ? "Отдых" : "Отдых · \(store.restName)",
+                                      color: Color.white.opacity(0.5))
+                                .lineLimit(1)
+                            HStack(spacing: 6) {
+                                Text(timeString(Int(left.rounded(.up))))
+                                    .font(.system(size: 28, weight: .semibold).monospacedDigit())
+                                    .foregroundColor(.white)
+                                Image(systemName: "pencil")
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundColor(Theme.orange)
+                            }
+                        }
                     }
+                    .buttonStyle(.plain)
 
                     Spacer()
 
-                    Button("+30") { store.addRest(30) }
-                        .buttonStyle(PillButton())
                     Button {
                         store.stopRest()
                     } label: {
-                        Image(systemName: "xmark")
+                        Text("Стоп")
                     }
                     .buttonStyle(PillButton())
                 }
@@ -629,6 +670,16 @@ struct RestTimerBar: View {
                 UINotificationFeedbackGenerator().notificationOccurred(.warning)
                 store.finishRest()
             }
+        }
+        .sheet(isPresented: $showPicker) {
+            RestPickerSheet(
+                title: store.restName.isEmpty ? "Текущий отдых" : store.restName,
+                initial: store.restTotal,
+                startLabel: "Запустить заново",
+                onSave: { store.setCurrentRest($0) },
+                onStart: { store.setCurrentRest($0) }
+            )
+            .presentationDetents([.height(560)])
         }
     }
 }

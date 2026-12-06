@@ -26,6 +26,10 @@ struct HomeView: View {
 
                         BlocksCard()
 
+                        if !store.planNotes.isEmpty {
+                            NotesCard(notes: store.planNotes)
+                        }
+
                         Text("Программа")
                             .font(.system(size: 28, weight: .semibold))
                             .tracking(-0.8)

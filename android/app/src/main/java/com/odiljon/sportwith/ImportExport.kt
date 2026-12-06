@@ -41,7 +41,13 @@ data class ExWorkout(
 )
 
 @Serializable
-data class ExFile(val format: String = "sportwith", val version: Int = 1, val workouts: List<ExWorkout> = emptyList())
+data class ExFile(
+    val format: String = "sportwith",
+    val version: Int = 1,
+    val workouts: List<ExWorkout> = emptyList(),
+    val name: String? = null,
+    val notes: String? = null
+)
 
 object ImportExport {
 
@@ -114,9 +120,17 @@ object ImportExport {
         )
     }
 
-    fun exportFile(ctx: Context, list: List<Workout>, clean: Boolean = true): File? = try {
+    fun exportFile(
+        ctx: Context,
+        list: List<Workout>,
+        clean: Boolean = true,
+        name: String? = null,
+        notes: String? = null
+    ): File? = try {
         val f = File(ctx.cacheDir, "SPORTWITH_programma.sportwith")
-        f.writeText(json.encodeToString(toExchange(if (clean) cleaned(list) else list)))
+        val ex = toExchange(if (clean) cleaned(list) else list)
+            .copy(name = name, notes = notes?.ifBlank { null })
+        f.writeText(json.encodeToString(ex))
         f
     } catch (e: Exception) {
         null
@@ -125,16 +139,20 @@ object ImportExport {
     // ---------- Импорт ----------
 
     /** PDF, файл .sportwith (JSON) или обычный текст */
-    fun importBytes(ctx: Context, bytes: ByteArray): List<Workout> {
+    fun importBytes(ctx: Context, bytes: ByteArray): ImportResult {
         if (bytes.size > 4 && String(bytes, 0, 4, Charsets.US_ASCII) == "%PDF") {
             return try {
                 PDFBoxResourceLoader.init(ctx.applicationContext)
                 PDDocument.load(ByteArrayInputStream(bytes)).use { doc ->
-                    parseText(PDFTextStripper().getText(doc))
+                    PlanParser.parsePlan(PDFTextStripper().getText(doc))
                 }
             } catch (e: Exception) {
-                emptyList()
+                ImportResult(emptyList())
             }
+        }
+        if (DocxReader.isZip(bytes)) {
+            val t = DocxReader.text(bytes) ?: return ImportResult(emptyList())
+            return PlanParser.parsePlan(t)
         }
         val text = try {
             String(bytes, Charsets.UTF_8)
@@ -144,11 +162,11 @@ object ImportExport {
         if (text.trimStart().startsWith("{")) {
             try {
                 val f = json.decodeFromString<ExFile>(text)
-                if (f.workouts.isNotEmpty()) return fromExchange(f)
+                if (f.workouts.isNotEmpty()) return ImportResult(fromExchange(f), f.name, f.notes)
             } catch (_: Exception) {
             }
         }
-        return parseText(text)
+        return PlanParser.parsePlan(text)
     }
 
     // ---------- Разбор текста ----------
@@ -181,9 +199,15 @@ object ImportExport {
         return false
     }
 
-    private fun headerTitle(low: String, original: String): String? {
+    fun headerTitle(low: String, original: String): String? {
         if (rx("^(i|ii|iii|iv|v|vi|vii|viii|ix|x|xi|xii)[.)]?$").matches(low)) return ""
         val trimChars = " :.·—–-"
+        // «1 – ая тренировка», «2-й день», «3 занятие: спина»
+        low.groups("^(\\d{1,2})\\s*[–—\\-]?\\s*(?:ая|я|ой|ое|й|ый|ий)?\\s*(?:тренировк[а-яё]*|занят[а-яё]*|день)\\s*[:.·—–\\-]*\\s*(.*)$")?.let { g ->
+            val rest = g[2]
+            if (rest.isEmpty()) return ""
+            return original.takeLast(rest.length).trim { it in trimChars }
+        }
         low.groups("^(тренировка|трен\\.|день|day|workout|занятие)\\s*(№|#)?\\s*(\\d+)?\\s*[:.·—–\\-]*\\s*(.*)$")?.let { g ->
             val rest = g[4]
             if (rest.isEmpty()) return ""
@@ -367,7 +391,7 @@ object ImportExport {
         return result
     }
 
-    private fun kindFor(n: String): Kind = when {
+    fun kindFor(n: String): Kind = when {
         n.contains("растяж") || n.contains("заминк") -> Kind.STRETCH
         n.contains("присед") || n.contains("жим лёжа") || n.contains("жим лежа") || n.contains("становая") -> Kind.MAIN
         n.contains("пресс") || n.contains("гиперэкст") || n.contains("вис") || n.contains("планк") ||
@@ -382,7 +406,7 @@ object ImportExport {
         Kind.STRETCH -> 0
     }
 
-    private fun isLegDay(ex: List<Exercise>): Boolean = ex.any { e ->
+    fun isLegDay(ex: List<Exercise>): Boolean = ex.any { e ->
         val n = e.name.lowercase()
         n.contains("присед") || n.contains("выпад") || n.contains("икр") || n.contains("ног")
     }

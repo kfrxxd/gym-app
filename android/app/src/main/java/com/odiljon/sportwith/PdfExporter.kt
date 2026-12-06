@@ -139,7 +139,7 @@ object PdfExporter {
     }
 
     /** Весь план одним PDF — чтобы делиться полностью, а не по одной тренировке */
-    fun makePlan(ctx: Context, workouts: List<Workout>, name: String, telegram: String = TELEGRAM): File? {
+    fun makePlan(ctx: Context, workouts: List<Workout>, name: String, notes: String = "", telegram: String = TELEGRAM): File? {
         val doc = PdfDocument()
         return try {
             val p = Writer(doc)
@@ -155,6 +155,19 @@ object PdfExporter {
             p.text("${workouts.size} тренировок · $total упражнений   ·   Telegram $telegram",
                 m + 22, m + 84, cw - 44, 12f, WHITE_DIM)
             p.y = header.bottom + 20f
+
+            val trimmedNotes = notes.trim()
+            if (trimmedNotes.isNotEmpty()) {
+                p.ensure(60f)
+                p.text("ПРИМЕЧАНИЯ", m, p.y, cw, 10f, ORANGE, bold = true, mono = true, spacing = 0.15f)
+                p.y += 18f
+                for (para in trimmedNotes.split("\n")) {
+                    if (para.isBlank()) continue
+                    p.ensure(14f * (1 + para.length / 95) + 8f)
+                    p.y += p.text(para, m, p.y, cw, 10.5f, INK) + 7f
+                }
+                p.y += 12f
+            }
 
             for (w in workouts) {
                 p.ensure(70f)

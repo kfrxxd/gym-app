@@ -25,6 +25,7 @@ struct PlanSheet: View {
 
     @State private var confirmEmpty = false
     @State private var confirmReset = false
+    @State private var showNotesEditor = false
 
     private var exerciseCount: Int {
         store.workouts.reduce(0) { $0 + $1.exercises.count }
@@ -36,6 +37,10 @@ struct PlanSheet: View {
             ScrollView {
                 content
             }
+        }
+        .sheet(isPresented: $showNotesEditor) {
+            NotesEditor()
+                .environmentObject(store)
         }
         .sheet(item: $sharing) { item in
             ActivityView(items: [item.url])
@@ -106,6 +111,10 @@ struct PlanSheet: View {
                 .font(.subheadline)
                 .foregroundColor(Theme.muted)
 
+            if !store.planNotes.isEmpty {
+                NotesCard(notes: store.planNotes)
+            }
+
             TechLabel("Поделиться планом").padding(.top, 8)
             VStack(spacing: 8) {
                 ActionRow(icon: "doc.richtext", title: "Весь план в PDF",
@@ -135,6 +144,10 @@ struct PlanSheet: View {
                 ActionRow(icon: "pencil", title: "Переименовать план", subtitle: store.planName) {
                     planNameText = store.planName
                     showRenamePlan = true
+                }
+                ActionRow(icon: "note.text", title: "Примечания к плану",
+                          subtitle: store.planNotes.isEmpty ? "Советы, питание, расшифровка режимов" : "Редактировать") {
+                    showNotesEditor = true
                 }
                 ActionRow(icon: "sparkles", title: "Новый пустой план",
                           subtitle: "Начать с чистого листа") {
@@ -216,7 +229,7 @@ struct PlanSheet: View {
             showError = true
             return
         }
-        if let url = ImportExport.exportFile(store.workouts, clean: clean) {
+        if let url = ImportExport.exportFile(store.workouts, clean: clean, name: store.planName, notes: store.planNotes) {
             sharing = ShareItem(url: url)
         } else {
             errorText = "Не удалось создать файл."
@@ -230,7 +243,7 @@ struct PlanSheet: View {
             showError = true
             return
         }
-        if let url = PDFExporter.makePlan(workouts: store.workouts, name: store.planName) {
+        if let url = PDFExporter.makePlan(workouts: store.workouts, name: store.planName, notes: store.planNotes) {
             sharing = ShareItem(url: url)
         } else {
             errorText = "Не удалось создать PDF."
@@ -276,5 +289,65 @@ struct ActionRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// Примечания к плану: сворачиваемая карточка
+struct NotesCard: View {
+    let notes: String
+    @State private var expanded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Image(systemName: "pin.fill")
+                    .foregroundStyle(Theme.gradient)
+                Text("Примечания к плану")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundColor(Theme.ink)
+                Spacer()
+            }
+            Text(notes)
+                .font(.system(size: 14))
+                .foregroundColor(Theme.ink.opacity(0.8))
+                .lineLimit(expanded ? nil : 4)
+                .fixedSize(horizontal: false, vertical: true)
+            Button(expanded ? "Свернуть" : "Показать всё") {
+                withAnimation(.spring(response: 0.35)) { expanded.toggle() }
+            }
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundColor(Theme.orange)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .lightCard()
+    }
+}
+
+/// Редактор примечаний
+struct NotesEditor: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @State private var text: String = ""
+
+    var body: some View {
+        NavigationStack {
+            TextEditor(text: $text)
+                .font(.system(size: 15))
+                .padding(12)
+                .navigationTitle("Примечания")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Отмена") { dismiss() }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Сохранить") {
+                            store.planNotes = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                            dismiss()
+                        }
+                    }
+                }
+        }
+        .onAppear { text = store.planNotes }
     }
 }

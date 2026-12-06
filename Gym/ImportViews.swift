@@ -4,13 +4,18 @@ import UIKit
 
 struct ImportPreview: Identifiable {
     let id = UUID()
-    let workouts: [Workout]
+    let result: ImportResult
+
+    var workouts: [Workout] { result.workouts }
 
     var summary: String {
         let ex = workouts.reduce(0) { $0 + $1.exercises.count }
         let titles = workouts.prefix(4).map { "• \($0.title)" }.joined(separator: "\n")
         let more = workouts.count > 4 ? "\n…" : ""
-        return "Тренировок: \(workouts.count), упражнений: \(ex)\n\(titles)\(more)"
+        var head = ""
+        if let n = result.name { head += "«\(n)»\n" }
+        if result.notes != nil { head += "С примечаниями и подсказками\n" }
+        return "\(head)Тренировок: \(workouts.count), упражнений: \(ex)\n\(titles)\(more)"
     }
 }
 
@@ -25,26 +30,26 @@ struct ImportExportCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             TechLabel("Загрузить план")
-            Text("Из файла .sportwith (от друга или резервной копии), из PDF или из текста. Можно заменить текущий план или добавить к нему.")
+            Text("Из файла .sportwith (от друга или резервной копии), Word (.docx), PDF или текста — с примечаниями и подсказками. Можно заменить текущий план или добавить к нему.")
                 .font(.footnote)
                 .foregroundColor(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
 
             HStack(spacing: 10) {
-                actionButton("Файл / PDF", icon: "doc.fill") { showPicker = true }
+                actionButton("Файл / Word / PDF", icon: "doc.fill") { showPicker = true }
                 actionButton("Текст", icon: "text.alignleft") { showText = true }
             }
 
         }
         .lightCard()
         .fileImporter(isPresented: $showPicker,
-                      allowedContentTypes: [.pdf, .json, .plainText, .data],
+                      allowedContentTypes: [.pdf, .json, .plainText, .data, UTType(filenameExtension: "docx") ?? .data],
                       allowsMultipleSelection: false) { result in
             handlePicked(result)
         }
         .sheet(isPresented: $showText) {
-            TextImportSheet { list in
-                show(list)
+            TextImportSheet { result in
+                show(result)
             }
         }
         .sheet(item: $sharing) { item in
@@ -56,8 +61,8 @@ struct ImportExportCard: View {
                                                  set: { if !$0 { preview = nil } }),
                             titleVisibility: .visible,
                             presenting: preview) { p in
-            Button("Заменить программу", role: .destructive) { store.replaceProgram(p.workouts) }
-            Button("Добавить к программе") { store.appendProgram(p.workouts) }
+            Button("Заменить программу", role: .destructive) { store.applyImport(p.result, replace: true) }
+            Button("Добавить к программе") { store.applyImport(p.result, replace: false) }
             Button("Отмена", role: .cancel) {}
         } message: { p in
             Text(p.summary)
@@ -86,13 +91,14 @@ struct ImportExportCard: View {
         .buttonStyle(.plain)
     }
 
-    private func show(_ list: [Workout]) {
+    private func show(_ result: ImportResult) {
+        let list = result.workouts
         // даём закрыться окну выбора, потом показываем вопрос
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
             if list.isEmpty {
                 errorText = "Не нашёл тренировок. Проверь формат: «Название вес подходыxповторы», например «Жим лёжа 60 5x3»."
             } else {
-                preview = ImportPreview(workouts: list)
+                preview = ImportPreview(result: result)
             }
         }
     }
@@ -102,7 +108,7 @@ struct ImportExportCard: View {
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
         guard let data = try? Data(contentsOf: url) else {
-            show([])
+            show(ImportResult(workouts: []))
             return
         }
         show(ImportExport.importData(data))
@@ -110,7 +116,7 @@ struct ImportExportCard: View {
 }
 
 struct TextImportSheet: View {
-    var onParsed: ([Workout]) -> Void
+    var onParsed: (ImportResult) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     @State private var failed = false
@@ -174,8 +180,8 @@ struct TextImportSheet: View {
                     }
 
                     Button("Распознать") {
-                        let list = ImportExport.parseText(text)
-                        if list.isEmpty {
+                        let list = ImportExport.parsePlan(text)
+                        if list.workouts.isEmpty {
                             failed = true
                         } else {
                             onParsed(list)

@@ -240,6 +240,7 @@ private fun ExerciseCard(
     val allDone = exercise.doneCount == exercise.sets.size
     val hackCount = store.hacksFor(exercise.name).size
     var menu by remember { mutableStateOf(false) }
+    var showRest by remember { mutableStateOf(false) }
 
     Column(
         Modifier
@@ -282,6 +283,18 @@ private fun ExerciseCard(
                         ) {
                             Text(if (exercise.video == null) "▶ Техника" else "▶ Моё видео",
                                 color = if (dark) Color.Black else Color.White, fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    if (exercise.kind != Kind.STRETCH) {
+                        Box(
+                            Modifier
+                                .clip(CircleShape)
+                                .border(1.dp, subColor, CircleShape)
+                                .clickable { showRest = true }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text("⏱ ${timeStr(exercise.rest)}", color = subColor, fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold)
                         }
                     }
@@ -335,6 +348,20 @@ private fun ExerciseCard(
                 onEdit = { onEditSet(s) }
             )
         }
+    }
+
+    if (showRest) {
+        RestPickerDialog(
+            title = exercise.name,
+            initial = exercise.rest,
+            onDismiss = { showRest = false },
+            onSave = { store.setRest(workoutId, exercise.id, it); showRest = false },
+            onStart = { sec ->
+                store.setRest(workoutId, exercise.id, sec)
+                store.startRest(sec, workoutId, exercise.id, exercise.name)
+                showRest = false
+            }
+        )
     }
 }
 
@@ -524,13 +551,18 @@ fun RestTimerBar(store: Store, modifier: Modifier = Modifier) {
     val end = store.restEnd ?: return
     val ctx = LocalContext.current
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    var showPicker by remember { mutableStateOf(false) }
 
     LaunchedEffect(end) {
         while (true) {
             now = System.currentTimeMillis()
             if (now >= end) {
-                vibrate(ctx, 500)
-                store.finishRest()
+                if (AppState.foreground) {
+                    vibrate(ctx, 500)
+                    store.finishRest()
+                } else {
+                    store.clearRestSilently()
+                }
                 break
             }
             delay(250)
@@ -570,12 +602,101 @@ fun RestTimerBar(store: Store, modifier: Modifier = Modifier) {
             Text("⏱", fontSize = 14.sp)
         }
         Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            TechLabel("Отдых", color = Color.White.copy(alpha = 0.5f))
-            Text(timeStr(leftSec), color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
+        Column(
+            Modifier
+                .weight(1f)
+                .clickable { showPicker = true }
+        ) {
+            TechLabel(if (store.restName.isEmpty()) "Отдых" else "Отдых · ${store.restName}",
+                color = Color.White.copy(alpha = 0.5f))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(timeStr(leftSec), color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.width(6.dp))
+                Text("✎", color = C.orange, fontSize = 16.sp)
+            }
         }
-        Pill("+30") { store.addRest(30) }
-        Spacer(Modifier.width(8.dp))
-        Pill("✕") { store.stopRest() }
+        Pill("Стоп") { store.stopRest() }
+    }
+
+    if (showPicker) {
+        RestPickerDialog(
+            title = store.restName.ifEmpty { "Текущий отдых" },
+            initial = store.restTotal,
+            startLabel = "Запустить заново",
+            onDismiss = { showPicker = false },
+            onSave = { store.setCurrentRest(it); showPicker = false },
+            onStart = { store.setCurrentRest(it); showPicker = false }
+        )
+    }
+}
+
+/** Выбор точного времени отдыха: минуты и секунды */
+@Composable
+fun RestPickerDialog(
+    title: String,
+    initial: Int,
+    startLabel: String = "Сохранить и запустить",
+    onDismiss: () -> Unit,
+    onSave: (Int) -> Unit,
+    onStart: ((Int) -> Unit)? = null
+) {
+    var minutes by remember { mutableStateOf((initial / 60).coerceIn(0, 59)) }
+    var seconds by remember { mutableStateOf(initial % 60) }
+    val total = minutes * 60 + seconds
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(28.dp))
+                .background(C.bg)
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            TechLabel("Таймер отдыха", color = C.orange)
+            Text(title, color = C.ink, fontSize = 19.sp, fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center, maxLines = 2)
+            Text(timeStr(total), color = C.ink, fontSize = 52.sp, fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                TimeField("Минуты", minutes, 59, Modifier.weight(1f)) { minutes = it }
+                TimeField("Секунды", seconds, 59, Modifier.weight(1f)) { seconds = it }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(60, 90, 120, 180, 300).forEach { v ->
+                    Pill(timeStr(v), dark = false) {
+                        minutes = v / 60
+                        seconds = v % 60
+                    }
+                }
+            }
+            if (onStart != null) {
+                PrimaryButton(startLabel) { onStart(total) }
+            }
+            PrimaryButton("Сохранить", dark = true) { onSave(total) }
+        }
+    }
+}
+
+@Composable
+private fun TimeField(label: String, value: Int, max: Int, modifier: Modifier, onChange: (Int) -> Unit) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(C.ink)
+            .padding(vertical = 12.dp, horizontal = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        TechLabel(label, color = Color.White.copy(alpha = 0.5f))
+        Text(two(value), color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.SemiBold)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Pill("−") { onChange(if (value <= 0) max else value - 1) }
+            Pill("+") { onChange(if (value >= max) 0 else value + 1) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Pill("−10") { onChange((value - 10).coerceAtLeast(0)) }
+            Pill("+10") { onChange((value + 10).coerceAtMost(max)) }
+        }
     }
 }

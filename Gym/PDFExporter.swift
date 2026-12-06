@@ -90,7 +90,7 @@ enum PDFExporter {
     }
 
     /// Весь план одним PDF — чтобы делиться полностью, а не по одной тренировке
-    static func makePlan(workouts: [Workout], name: String, telegram: String = "@kojnn") -> URL? {
+    static func makePlan(workouts: [Workout], name: String, notes: String = "", telegram: String = "@kojnn") -> URL? {
         let page = CGRect(x: 0, y: 0, width: 595, height: 842)
         let margin: CGFloat = 40
         let contentW = page.width - margin * 2
@@ -124,6 +124,23 @@ enum PDFExporter {
                  at: CGPoint(x: margin + 22, y: margin + 84), width: contentW - 44,
                  attrs(.systemFont(ofSize: 12, weight: .regular), UIColor(white: 1, alpha: 0.55)))
             y = header.maxY + 20
+
+            let trimmedNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmedNotes.isEmpty {
+                ensure(60)
+                draw("ПРИМЕЧАНИЯ", at: CGPoint(x: margin, y: y), width: contentW,
+                     attrs(.monospacedSystemFont(ofSize: 10, weight: .semibold), orange, kern: 1.5))
+                y += 18
+                for para in trimmedNotes.components(separatedBy: "\n") where !para.trimmingCharacters(in: .whitespaces).isEmpty {
+                    let a = attrs(.systemFont(ofSize: 10.5), ink)
+                    let h = (para as NSString).boundingRect(with: CGSize(width: contentW, height: .greatestFiniteMagnitude),
+                                                           options: [.usesLineFragmentOrigin, .usesFontLeading],
+                                                           attributes: a, context: nil).height
+                    ensure(ceil(h) + 8)
+                    y += draw(para, at: CGPoint(x: margin, y: y), width: contentW, a) + 7
+                }
+                y += 12
+            }
 
             for w in workouts {
                 ensure(70)
