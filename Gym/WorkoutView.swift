@@ -281,6 +281,11 @@ struct ExerciseCard: View {
                         .background(Capsule().fill(Theme.gradient))
                 }
             }
+            if let m = exercise.bestE1RM {
+                Text("Макс. на 1 раз ≈ \(Int(m.rounded())) кг")
+                    .font(.system(size: 12, weight: .bold, design: .monospaced))
+                    .foregroundColor(Theme.orange)
+            }
             if !exercise.note.isEmpty {
                 Text(exercise.note)
                     .font(.footnote)

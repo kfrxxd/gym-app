@@ -26,6 +26,7 @@ struct PlanSheet: View {
     @State private var confirmEmpty = false
     @State private var confirmReset = false
     @State private var showNotesEditor = false
+    @State private var showFullReset = false
 
     private var exerciseCount: Int {
         store.workouts.reduce(0) { $0 + $1.exercises.count }
@@ -38,6 +39,7 @@ struct PlanSheet: View {
                 content
             }
         }
+        .fullResetAlert($showFullReset)
         .sheet(isPresented: $showNotesEditor) {
             NotesEditor()
                 .environmentObject(store)
@@ -159,6 +161,12 @@ struct PlanSheet: View {
                           subtitle: Store.defaultPlanName) {
                     confirmReset = true
                 }
+            }
+
+            TechLabel("Опасная зона").padding(.top, 8)
+            ActionRow(icon: "trash", title: "Полный сброс",
+                      subtitle: "Удалить все программы, результаты, цели и лайфхаки") {
+                showFullReset = true
             }
 
             TechLabel("Тренировки").padding(.top, 8)

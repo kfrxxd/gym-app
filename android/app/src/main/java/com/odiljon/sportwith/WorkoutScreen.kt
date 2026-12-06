@@ -269,6 +269,10 @@ private fun ExerciseCard(
                         }
                     }
                 }
+                exercise.bestE1RM?.let { m ->
+                    Text("Макс. на 1 раз ≈ ${Math.round(m)} кг", color = C.orange, fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                }
                 if (exercise.note.isNotEmpty()) {
                     Text(exercise.note, color = subColor, fontSize = 13.sp)
                 }

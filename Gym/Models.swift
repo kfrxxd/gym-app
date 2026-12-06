@@ -69,7 +69,7 @@ struct Exercise: Identifiable, Codable, Hashable {
         var best: Double?
         for s in sets where s.done && s.weight > 0 {
             guard let reps = s.value, reps > 0 else { continue }
-            let e = s.weight * (1.0 + Double(reps) / 30.0)
+            let e = e1rm(s.weight, reps)
             if best == nil || e > best! { best = e }
         }
         return best
@@ -196,4 +196,85 @@ struct SavedPlan: Identifiable, Codable, Hashable {
     var doneCount: Int { workouts.filter { $0.completedAt != nil }.count }
     var isStarted: Bool { doneCount > 0 }
     var exerciseCount: Int { workouts.reduce(0) { $0 + $1.exercises.count } }
+}
+
+// MARK: - Прогресс: максимум на 1 раз, цели, вес тела
+
+/// Максимум на 1 повторение (формула Эпли). 1 повтор = сам вес.
+func e1rm(_ weight: Double, _ reps: Int) -> Double {
+    guard weight > 0, reps > 0 else { return 0 }
+    return reps == 1 ? weight : weight * (1 + Double(reps) / 30)
+}
+
+/// Ключ упражнения: без регистра, ё = е
+func liftKey(_ name: String) -> String {
+    name.lowercased()
+        .replacingOccurrences(of: "ё", with: "е")
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
+/// Лучший подход упражнения в завершённой тренировке
+struct LiftLog: Identifiable, Codable, Hashable {
+    var id = UUID()
+    var date: Date
+    var workoutID: UUID?
+    var exercise: String
+    var weight: Double
+    var reps: Int
+    var max1: Double
+}
+
+struct LiftGoal: Codable, Hashable {
+    /// желанный вес на 1 раз
+    var target: Double?
+    /// свой старт (если пусто — из первой тренировки)
+    var start: Double?
+}
+
+struct BodyProfile: Codable, Hashable {
+    var weight: Double?
+    var height: Double?
+}
+
+struct ProgressData: Codable {
+    var log: [LiftLog] = []
+    var goals: [String: LiftGoal] = [:]
+    var profile = BodyProfile()
+    var backfilled = false
+}
+
+/// Сводка по одному упражнению для экрана «Прогресс»
+struct LiftStat: Identifiable {
+    var id: String { key }
+    let key: String
+    let name: String
+    let entries: [LiftLog]
+    let goal: LiftGoal?
+
+    var autoStart: Double? { entries.first?.max1 }
+    var start: Double? { goal?.start ?? autoStart }
+    var current: Double? { entries.map { $0.max1 }.max() }
+    var target: Double? { goal?.target }
+
+    /// 0…1 — путь от старта к цели
+    var ratio: Double? {
+        guard let t = target, let c = current else { return nil }
+        let s = start ?? 0
+        guard t > s else { return c >= t ? 1 : 0 }
+        return min(1, max(0, (c - s) / (t - s)))
+    }
+}
+
+/// Вкладка программы
+struct PlanTab: Identifiable, Hashable {
+    let id: UUID
+    let name: String
+    let isCurrent: Bool
+}
+
+/// Число из поля ввода: «62,5» → 62.5
+func parseNumber(_ s: String) -> Double? {
+    let t = s.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+    guard !t.isEmpty, let v = Double(t), v >= 0 else { return nil }
+    return v
 }

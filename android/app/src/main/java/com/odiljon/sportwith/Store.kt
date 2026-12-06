@@ -115,6 +115,7 @@ class Store(private val ctx: Context) {
     private fun setActiveId(id: String) {
         activePlanId = id
         prefs.edit().putString("activePlanId", id).apply()
+        syncTabOrder()
     }
 
     private fun setLibraryAndSave(list: List<SavedPlan>) {
@@ -123,6 +124,7 @@ class Store(private val ctx: Context) {
             libraryFile.writeText(json.encodeToString(list))
         } catch (_: Exception) {
         }
+        syncTabOrder()
     }
 
     private fun currentAsSaved(): SavedPlan =
@@ -130,7 +132,6 @@ class Store(private val ctx: Context) {
 
     /** Сохранить текущий план в список (перед заменой) */
     fun archiveCurrent() {
-        if (workouts.isEmpty()) return
         setLibraryAndSave(listOf(currentAsSaved()) + library.filter { it.id != activePlanId })
     }
 
@@ -389,10 +390,12 @@ class Store(private val ctx: Context) {
     fun complete(wid: String) {
         stopRest()
         mutateWorkout(wid) { it.copy(completedAt = System.currentTimeMillis()) }
+        workout(wid)?.let { logWorkout(it) }
     }
 
     fun reopen(wid: String) {
         mutateWorkout(wid) { it.copy(completedAt = null) }
+        setProgressAndSave(progress.copy(log = progress.log.filter { it.workoutId != wid }))
     }
 
     // ---------- hacks ----------
@@ -471,5 +474,172 @@ class Store(private val ctx: Context) {
         restEnd = null
         cancelAlarm()
         TimerSound.play(ctx)
+    }
+
+    // ---------- вкладки программ ----------
+
+    var tabOrder by mutableStateOf(
+        (prefs.getString("tabOrder", null) ?: "").split(",").filter { it.isNotBlank() }
+    )
+        private set
+
+    private fun setTabOrder(list: List<String>) {
+        tabOrder = list
+        prefs.edit().putString("tabOrder", list.joinToString(",")).apply()
+    }
+
+    val planTabs: List<PlanTab>
+        get() {
+            val all = listOf(PlanTab(activePlanId, planName, true)) +
+                library.map { PlanTab(it.id, it.name, false) }
+            val order = tabOrder
+            return all.withIndex().sortedBy { (i, t) ->
+                val k = order.indexOf(t.id)
+                if (k >= 0) k else order.size + i
+            }.map { it.value }
+        }
+
+    /** Новые вкладки — в конец, удалённые — из списка */
+    fun syncTabOrder() {
+        @Suppress("SENSELESS_COMPARISON")
+        if (library == null) return
+        val ids = listOf(activePlanId) + library.map { it.id }
+        val order = tabOrder.filter { it in ids }.toMutableList()
+        for (id in ids) if (id !in order) order.add(id)
+        if (order != tabOrder) setTabOrder(order)
+    }
+
+    fun switchTab(id: String) {
+        if (id == activePlanId) return
+        activate(id)
+        syncTabOrder()
+    }
+
+    fun renameTab(id: String, name: String) {
+        if (id == activePlanId) renamePlan(name) else renameSaved(id, name)
+    }
+
+    fun deleteTab(id: String) {
+        if (id == activePlanId) deleteCurrent() else deleteSaved(id)
+        syncTabOrder()
+    }
+
+    fun moveTab(id: String, delta: Int) {
+        syncTabOrder()
+        val i = tabOrder.indexOf(id)
+        val j = i + delta
+        if (i < 0 || j < 0 || j >= tabOrder.size) return
+        val o = tabOrder.toMutableList()
+        val tmp = o[i]
+        o[i] = o[j]
+        o[j] = tmp
+        setTabOrder(o)
+    }
+
+    // ---------- полный сброс ----------
+
+    /** Удаляет всё: программы, отметки, прогресс, цели, профиль, лайфхаки */
+    fun fullReset() {
+        stopRest()
+        setLibraryAndSave(emptyList())
+        setActiveId(newId())
+        setWorkoutsAndSave(Program.make())
+        savePlanName(DEFAULT_PLAN_NAME)
+        saveNotes("")
+        setHacksAndSave(emptyList())
+        setProgressAndSave(ProgressData(backfilled = true))
+        setTabOrder(emptyList())
+        syncTabOrder()
+    }
+
+    // ---------- прогресс ----------
+
+    private val progressFile = File(ctx.filesDir, "progress_v1.json")
+
+    var progress by mutableStateOf(
+        try {
+            if (progressFile.exists()) json.decodeFromString<ProgressData>(progressFile.readText()) else ProgressData()
+        } catch (e: Exception) {
+            ProgressData()
+        }
+    )
+        private set
+
+    private fun setProgressAndSave(p: ProgressData) {
+        progress = p
+        try {
+            progressFile.writeText(json.encodeToString(p))
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun entriesFor(w: Workout): List<LiftLog> {
+        val date = w.completedAt ?: System.currentTimeMillis()
+        val out = mutableListOf<LiftLog>()
+        for (e in w.exercises) {
+            if (e.unit != SetUnit.REPS) continue
+            var best: LiftLog? = null
+            for (s in e.sets) {
+                if (!s.done || s.weight <= 0) continue
+                val r = s.value ?: continue
+                if (r <= 0) continue
+                val m = e1rm(s.weight, r)
+                if (best == null || m > best.max1) {
+                    best = LiftLog(date = date, workoutId = w.id, exercise = e.name, weight = s.weight, reps = r, max1 = m)
+                }
+            }
+            best?.let { out.add(it) }
+        }
+        return out
+    }
+
+    private fun logWorkout(w: Workout) {
+        val list = progress.log.filter { it.workoutId != w.id } + entriesFor(w)
+        setProgressAndSave(progress.copy(log = list))
+    }
+
+    /** Один раз: перенести уже завершённые тренировки в журнал */
+    private fun backfillLog() {
+        var list = progress.log
+        val all = workouts + library.flatMap { it.workouts }
+        for (w in all) {
+            if (w.completedAt == null) continue
+            list = list.filter { it.workoutId != w.id } + entriesFor(w)
+        }
+        setProgressAndSave(progress.copy(log = list, backfilled = true))
+    }
+
+    val liftStats: List<LiftStat>
+        get() {
+            val names = LinkedHashMap<String, String>()
+            fun note(n: String) {
+                val k = liftKey(n)
+                if (k !in names) names[k] = n
+            }
+            for (w in workouts) for (e in w.exercises) {
+                if (e.unit == SetUnit.REPS && e.kind != Kind.STRETCH) note(e.name)
+            }
+            for (l in progress.log) note(l.exercise)
+            for (k in progress.goals.keys) if (k !in names) names[k] = k.replaceFirstChar { it.uppercase() }
+            val grouped = progress.log.groupBy { liftKey(it.exercise) }
+            return names.map { (k, n) ->
+                LiftStat(k, n, (grouped[k] ?: emptyList()).sortedBy { it.date }, progress.goals[k])
+            }
+        }
+
+    fun setGoal(name: String, target: Double?, start: Double?) {
+        val k = liftKey(name)
+        val goals = progress.goals.toMutableMap()
+        if (target == null && start == null) goals.remove(k) else goals[k] = LiftGoal(target, start)
+        setProgressAndSave(progress.copy(goals = goals))
+    }
+
+    fun setBody(weight: Double?, height: Double?) {
+        setProgressAndSave(progress.copy(profile = BodyProfile(weight, height)))
+    }
+
+    init {
+        if (!progress.backfilled) backfillLog()
+        syncTabOrder()
     }
 }

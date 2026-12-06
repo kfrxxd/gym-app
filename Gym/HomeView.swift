@@ -13,6 +13,8 @@ struct HomeView: View {
                     VStack(alignment: .leading, spacing: 18) {
                         header
 
+                        PlanTabsBar(onImport: { showPlan = true })
+
                         if let next = store.nextWorkout {
                             NavigationLink(value: next.id) {
                                 HeroCard(workout: next)
@@ -46,7 +48,7 @@ struct HomeView: View {
                         ContactCard()
                             .padding(.top, 6)
 
-                        Button("Сбросить программу", role: .destructive) {
+                        Button("Полный сброс", role: .destructive) {
                             showReset = true
                         }
                         .font(.footnote)
@@ -65,12 +67,7 @@ struct HomeView: View {
                 PlanSheet()
                     .environmentObject(store)
             }
-            .confirmationDialog("Сбросить отметки и веса во всех тренировках?",
-                                isPresented: $showReset,
-                                titleVisibility: .visible) {
-                Button("Сбросить", role: .destructive) { store.resetProgram() }
-                Button("Отмена", role: .cancel) {}
-            }
+            .fullResetAlert($showReset)
         }
     }
 

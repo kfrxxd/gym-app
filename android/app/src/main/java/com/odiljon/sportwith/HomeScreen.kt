@@ -56,6 +56,7 @@ fun HomeScreen(store: Store, onOpen: (String) -> Unit) {
             }
         }
         Text(store.planName, color = C.muted, fontSize = 13.sp, maxLines = 1)
+        PlanTabsBar(store, onImport = { showPlan = true })
         Row(verticalAlignment = Alignment.Top) {
             BigTitle(russianDayTitle(), size = 38)
             Spacer(Modifier.width(6.dp))
@@ -118,7 +119,7 @@ fun HomeScreen(store: Store, onOpen: (String) -> Unit) {
         }
 
         TextButton(onClick = { showReset = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-            Text("Сбросить программу", color = Color(0xFFD32F2F), fontSize = 13.sp)
+            Text("Полный сброс", color = Color(0xFFD32F2F), fontSize = 13.sp)
         }
         Spacer(Modifier.height(100.dp))
     }
@@ -128,19 +129,7 @@ fun HomeScreen(store: Store, onOpen: (String) -> Unit) {
     }
 
     if (showReset) {
-        AlertDialog(
-            onDismissRequest = { showReset = false },
-            title = { Text("Сбросить программу?") },
-            text = { Text("Все отметки и веса во всех тренировках вернутся к началу.") },
-            confirmButton = {
-                TextButton(onClick = { store.resetProgram(); showReset = false }) {
-                    Text("Сбросить", color = Color(0xFFD32F2F))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showReset = false }) { Text("Отмена", color = C.ink) }
-            }
-        )
+        FullResetDialog(store, onDismiss = { showReset = false })
     }
 }
 

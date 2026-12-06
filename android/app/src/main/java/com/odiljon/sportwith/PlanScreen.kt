@@ -37,6 +37,7 @@ fun PlanDialog(store: Store, onDismiss: () -> Unit) {
     var confirmEmpty by remember { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
     var showNotes by remember { mutableStateOf(false) }
+    var showFullReset by remember { mutableStateOf(false) }
 
     fun exportPlan(clean: Boolean) {
         if (store.workouts.isEmpty()) {
@@ -100,6 +101,10 @@ fun PlanDialog(store: Store, onDismiss: () -> Unit) {
             ActionRow(Icons.Filled.Star, "Новый пустой план", "Начать с чистого листа") { confirmEmpty = true }
             ActionRow(Icons.Filled.Refresh, "Вернуть стандартный план", Store.DEFAULT_PLAN_NAME) { confirmReset = true }
 
+            Box(Modifier.padding(top = 8.dp)) { TechLabel("Опасная зона") }
+            ActionRow(Icons.Filled.Delete, "Полный сброс",
+                "Удалить все программы, результаты, цели и лайфхаки") { showFullReset = true }
+
             Box(Modifier.padding(top = 8.dp)) { TechLabel("Тренировки") }
             if (store.workouts.isEmpty()) {
                 Text("Пока нет тренировок. Нажми «Добавить тренировку».", color = C.muted, fontSize = 13.sp)
@@ -118,6 +123,10 @@ fun PlanDialog(store: Store, onDismiss: () -> Unit) {
     }
 
     // ---------- диалоги ----------
+
+    if (showFullReset) {
+        FullResetDialog(store, onDismiss = { showFullReset = false })
+    }
 
     if (showNotes) {
         NotesEditorDialog(

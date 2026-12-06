@@ -54,7 +54,7 @@ data class Exercise(
                 if (!s.done || s.weight <= 0) continue
                 val reps = s.value ?: continue
                 if (reps <= 0) continue
-                val e = s.weight * (1.0 + reps / 30.0)
+                val e = e1rm(s.weight, reps)
                 if (best == null || e > best) best = e
             }
             return best
@@ -168,3 +168,72 @@ data class SavedPlan(
     val isStarted: Boolean get() = doneCount > 0
     val exerciseCount: Int get() = workouts.sumOf { it.exercises.size }
 }
+
+// ---------- Прогресс: максимум на 1 раз, цели, вес тела ----------
+
+/** Максимум на 1 повторение (формула Эпли). 1 повтор = сам вес. */
+fun e1rm(weight: Double, reps: Int): Double =
+    if (weight <= 0 || reps <= 0) 0.0 else if (reps == 1) weight else weight * (1 + reps / 30.0)
+
+/** Ключ упражнения: без регистра, ё = е */
+fun liftKey(name: String): String = name.lowercase().replace('ё', 'е').trim()
+
+/** Лучший подход упражнения в завершённой тренировке */
+@Serializable
+data class LiftLog(
+    val id: String = newId(),
+    val date: Long,
+    val workoutId: String? = null,
+    val exercise: String,
+    val weight: Double,
+    val reps: Int,
+    val max1: Double
+)
+
+@Serializable
+data class LiftGoal(
+    /** желанный вес на 1 раз */
+    val target: Double? = null,
+    /** свой старт (если пусто — из первой тренировки) */
+    val start: Double? = null
+)
+
+@Serializable
+data class BodyProfile(val weight: Double? = null, val height: Double? = null)
+
+@Serializable
+data class ProgressData(
+    val log: List<LiftLog> = emptyList(),
+    val goals: Map<String, LiftGoal> = emptyMap(),
+    val profile: BodyProfile = BodyProfile(),
+    val backfilled: Boolean = false
+)
+
+/** Сводка по одному упражнению для экрана «Прогресс» */
+data class LiftStat(
+    val key: String,
+    val name: String,
+    val entries: List<LiftLog>,
+    val goal: LiftGoal?
+) {
+    val autoStart: Double? get() = entries.firstOrNull()?.max1
+    val start: Double? get() = goal?.start ?: autoStart
+    val current: Double? get() = entries.maxOfOrNull { it.max1 }
+    val target: Double? get() = goal?.target
+
+    /** 0…1 — путь от старта к цели */
+    val ratio: Double?
+        get() {
+            val t = target ?: return null
+            val c = current ?: return null
+            val s = start ?: 0.0
+            if (t <= s) return if (c >= t) 1.0 else 0.0
+            return ((c - s) / (t - s)).coerceIn(0.0, 1.0)
+        }
+}
+
+/** Вкладка программы */
+data class PlanTab(val id: String, val name: String, val isCurrent: Boolean)
+
+/** Число из поля ввода: «62,5» → 62.5 */
+fun parseNumber(s: String): Double? = s.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it >= 0 }

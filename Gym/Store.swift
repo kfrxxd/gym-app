@@ -14,12 +14,25 @@ final class Store: ObservableObject {
     @Published var hacks: [Hack] = [] {
         didSet { saveHacks() }
     }
+    @Published var progress = ProgressData() {
+        didSet { saveProgress() }
+    }
+    /// Порядок вкладок программ
+    @Published var tabOrder: [String] = UserDefaults.standard.stringArray(forKey: "tabOrder") ?? [] {
+        didSet { UserDefaults.standard.set(tabOrder, forKey: "tabOrder") }
+    }
     /// Сохранённые планы (кроме текущего)
     @Published var library: [SavedPlan] = [] {
-        didSet { saveLibrary() }
+        didSet {
+            saveLibrary()
+            syncTabOrder()
+        }
     }
     var activePlanID: UUID = UUID(uuidString: UserDefaults.standard.string(forKey: "activePlanID") ?? "") ?? UUID() {
-        didSet { UserDefaults.standard.set(activePlanID.uuidString, forKey: "activePlanID") }
+        didSet {
+            UserDefaults.standard.set(activePlanID.uuidString, forKey: "activePlanID")
+            syncTabOrder()
+        }
     }
 
     private let libraryURL: URL = FileManager.default
@@ -34,6 +47,10 @@ final class Store: ObservableObject {
         .urls(for: .documentDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("hacks_v1.json")
 
+    private let progressURL: URL = FileManager.default
+        .urls(for: .documentDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("progress_v1.json")
+
     init() {
         load()
         if let data = try? Data(contentsOf: libraryURL),
@@ -45,6 +62,12 @@ final class Store: ObservableObject {
            let saved = try? JSONDecoder().decode([Hack].self, from: data) {
             hacks = saved
         }
+        if let data = try? Data(contentsOf: progressURL),
+           let saved = try? JSONDecoder().decode(ProgressData.self, from: data) {
+            progress = saved
+        }
+        if !progress.backfilled { backfillLog() }
+        syncTabOrder()
     }
 
     private func saveHacks() {
@@ -176,7 +199,6 @@ final class Store: ObservableObject {
 
     /// Сохранить текущий план в список (перед заменой)
     func archiveCurrent() {
-        guard !workouts.isEmpty else { return }
         var list = library.filter { $0.id != activePlanID }
         list.insert(currentAsSaved, at: 0)
         library = list
@@ -400,10 +422,164 @@ final class Store: ObservableObject {
     func complete(_ wid: UUID) {
         stopRest()
         mutateWorkout(wid) { $0.completedAt = Date() }
+        if let w = workout(wid) { logWorkout(w) }
     }
 
     func reopen(_ wid: UUID) {
         mutateWorkout(wid) { $0.completedAt = nil }
+        progress.log.removeAll { $0.workoutID == wid }
+    }
+
+    // MARK: - Вкладки программ
+
+    var planTabs: [PlanTab] {
+        let all = [PlanTab(id: activePlanID, name: planName, isCurrent: true)]
+            + library.map { PlanTab(id: $0.id, name: $0.name, isCurrent: false) }
+        let order = tabOrder
+        return all.enumerated().sorted { a, b in
+            let ia = order.firstIndex(of: a.element.id.uuidString) ?? (order.count + a.offset)
+            let ib = order.firstIndex(of: b.element.id.uuidString) ?? (order.count + b.offset)
+            return ia < ib
+        }.map { $0.element }
+    }
+
+    /// Новые вкладки — в конец, удалённые — из списка
+    func syncTabOrder() {
+        let ids = [activePlanID.uuidString] + library.map { $0.id.uuidString }
+        var order = tabOrder.filter { ids.contains($0) }
+        for id in ids where !order.contains(id) { order.append(id) }
+        if order != tabOrder { tabOrder = order }
+    }
+
+    func switchTab(_ id: UUID) {
+        guard id != activePlanID else { return }
+        activate(id)
+        syncTabOrder()
+    }
+
+    func renameTab(_ id: UUID, name: String) {
+        if id == activePlanID { renamePlan(name) } else { renameSaved(id, name: name) }
+    }
+
+    func deleteTab(_ id: UUID) {
+        if id == activePlanID { deleteCurrent() } else { deleteSaved(id) }
+        syncTabOrder()
+    }
+
+    func moveTab(_ id: UUID, by delta: Int) {
+        syncTabOrder()
+        guard let i = tabOrder.firstIndex(of: id.uuidString) else { return }
+        let j = i + delta
+        guard j >= 0, j < tabOrder.count else { return }
+        var o = tabOrder
+        o.swapAt(i, j)
+        tabOrder = o
+    }
+
+    // MARK: - Полный сброс
+
+    /// Удаляет всё: программы, отметки, прогресс, цели, профиль, лайфхаки
+    func fullReset() {
+        stopRest()
+        homePath = []
+        library = []
+        activePlanID = UUID()
+        workouts = Program.make()
+        planName = Store.defaultPlanName
+        planNotes = ""
+        hacks = []
+        var fresh = ProgressData()
+        fresh.backfilled = true
+        progress = fresh
+        tabOrder = []
+        syncTabOrder()
+    }
+
+    // MARK: - Прогресс
+
+    private func saveProgress() {
+        guard let data = try? JSONEncoder().encode(progress) else { return }
+        try? data.write(to: progressURL, options: .atomic)
+    }
+
+    private func entries(for w: Workout) -> [LiftLog] {
+        let date = w.completedAt ?? Date()
+        var out: [LiftLog] = []
+        for e in w.exercises where e.unit == .reps {
+            var best: LiftLog?
+            for s in e.sets where s.done && s.weight > 0 {
+                guard let r = s.value, r > 0 else { continue }
+                let m = e1rm(s.weight, r)
+                if best == nil || m > best!.max1 {
+                    best = LiftLog(date: date, workoutID: w.id, exercise: e.name, weight: s.weight, reps: r, max1: m)
+                }
+            }
+            if let b = best { out.append(b) }
+        }
+        return out
+    }
+
+    private func logWorkout(_ w: Workout) {
+        var list = progress.log.filter { $0.workoutID != w.id }
+        list += entries(for: w)
+        progress.log = list
+    }
+
+    /// Один раз: перенести уже завершённые тренировки в журнал
+    private func backfillLog() {
+        var list = progress.log
+        let all = workouts + library.flatMap { $0.workouts }
+        for w in all where w.completedAt != nil {
+            list.removeAll { $0.workoutID == w.id }
+            list += entries(for: w)
+        }
+        var p = progress
+        p.log = list
+        p.backfilled = true
+        progress = p
+        saveProgress()
+    }
+
+    var liftStats: [LiftStat] {
+        var names: [String: String] = [:]
+        var order: [String] = []
+        func note(_ name: String) {
+            let k = liftKey(name)
+            if names[k] == nil {
+                names[k] = name
+                order.append(k)
+            }
+        }
+        for w in workouts {
+            for e in w.exercises where e.unit == .reps && e.kind != .stretch {
+                note(e.name)
+            }
+        }
+        for l in progress.log { note(l.exercise) }
+        for k in progress.goals.keys where names[k] == nil {
+            names[k] = k.prefix(1).uppercased() + k.dropFirst()
+            order.append(k)
+        }
+        let grouped = Dictionary(grouping: progress.log, by: { liftKey($0.exercise) })
+        return order.map { k in
+            LiftStat(key: k,
+                     name: names[k] ?? k,
+                     entries: (grouped[k] ?? []).sorted { $0.date < $1.date },
+                     goal: progress.goals[k])
+        }
+    }
+
+    func setGoal(_ name: String, target: Double?, start: Double?) {
+        let k = liftKey(name)
+        if target == nil && start == nil {
+            progress.goals.removeValue(forKey: k)
+        } else {
+            progress.goals[k] = LiftGoal(target: target, start: start)
+        }
+    }
+
+    func setBody(weight: Double?, height: Double?) {
+        progress.profile = BodyProfile(weight: weight, height: height)
     }
 
     // MARK: - Rest timer
