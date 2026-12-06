@@ -208,7 +208,7 @@ private fun ImportPreviewDialog(
             }
             if (list.size > 5) Text("…", color = C.muted)
             Spacer(Modifier.height(4.dp))
-            PrimaryButton("Заменить программу") { onReplace() }
+            PrimaryButton("Сделать новым текущим планом") { onReplace() }
             PrimaryButton("Добавить к программе", dark = true) { onAppend() }
             TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.CenterHorizontally)) {
                 Text("Отмена", color = C.ink)

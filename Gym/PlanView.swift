@@ -79,13 +79,13 @@ struct PlanSheet: View {
             Button("Начать", role: .destructive) { store.newEmptyPlan() }
             Button("Отмена", role: .cancel) {}
         } message: {
-            Text("Текущий план и отметки удалятся. Сначала можно сохранить его кнопкой «Поделиться планом».")
+            Text("Текущий план сохранится в «Мои планы» — его можно будет вернуть.")
         }
         .alert("Вернуть стандартный план?", isPresented: $confirmReset) {
             Button("Вернуть", role: .destructive) { store.resetProgram() }
             Button("Отмена", role: .cancel) {}
         } message: {
-            Text("Текущий план и отметки удалятся.")
+            Text("Текущий план сохранится в «Мои планы» — его можно будет вернуть.")
         }
     }
 
@@ -114,6 +114,8 @@ struct PlanSheet: View {
             if !store.planNotes.isEmpty {
                 NotesCard(notes: store.planNotes)
             }
+
+            PlanLibrarySection()
 
             TechLabel("Поделиться планом").padding(.top, 8)
             VStack(spacing: 8) {
@@ -349,5 +351,178 @@ struct NotesEditor: View {
                 }
         }
         .onAppear { text = store.planNotes }
+    }
+}
+
+/// «Мои планы»: текущий, новые и старые планы
+struct PlanLibrarySection: View {
+    @EnvironmentObject var store: Store
+
+    @State private var sharing: ShareItem?
+    @State private var renameID: UUID?
+    @State private var renameText = ""
+    @State private var showRename = false
+    @State private var deleteID: UUID?
+    @State private var showDelete = false
+    @State private var showDeleteCurrent = false
+    @State private var activateID: UUID?
+    @State private var showActivate = false
+
+    private var newPlans: [SavedPlan] { store.library.filter { !$0.isStarted } }
+    private var oldPlans: [SavedPlan] { store.library.filter { $0.isStarted } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            TechLabel("Мои планы").padding(.top, 8)
+
+            currentCard
+
+            if store.library.isEmpty {
+                Text("Когда загрузишь новый план или начнёшь пустой, текущий сохранится здесь — его можно будет вернуть.")
+                    .font(.footnote)
+                    .foregroundColor(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if !newPlans.isEmpty {
+                TechLabel("Новые · ещё не начаты", color: Theme.orange).padding(.top, 6)
+                ForEach(newPlans) { p in row(p) }
+            }
+            if !oldPlans.isEmpty {
+                TechLabel("Старые · с прогрессом").padding(.top, 6)
+                ForEach(oldPlans) { p in row(p) }
+            }
+        }
+        .sheet(item: $sharing) { item in
+            ActivityView(items: [item.url])
+                .presentationDetents([.medium, .large])
+        }
+        .alert("Переименовать план", isPresented: $showRename) {
+            TextField("Название", text: $renameText)
+            Button("Сохранить") {
+                if let id = renameID { store.renameSaved(id, name: renameText) }
+            }
+            Button("Отмена", role: .cancel) {}
+        }
+        .alert("Удалить план?", isPresented: $showDelete) {
+            Button("Удалить", role: .destructive) {
+                if let id = deleteID { store.deleteSaved(id) }
+            }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("План и его отметки удалятся навсегда.")
+        }
+        .alert("Удалить текущий план?", isPresented: $showDeleteCurrent) {
+            Button("Удалить", role: .destructive) { store.deleteCurrent() }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text(store.library.isEmpty
+                 ? "План удалится, останется пустой план."
+                 : "План удалится, текущим станет «\(store.library.first?.name ?? "")».")
+        }
+        .alert("Сделать этот план текущим?", isPresented: $showActivate) {
+            Button("Сделать текущим") {
+                if let id = activateID { store.activate(id) }
+            }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("Текущий план «\(store.planName)» сохранится в список вместе с отметками.")
+        }
+    }
+
+    private var currentCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Text("ТЕКУЩИЙ")
+                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .tracking(1)
+                    .foregroundColor(.black)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(Theme.gradient))
+                Spacer()
+            }
+            Text(store.planName)
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundColor(.white)
+            Text("\(store.workouts.count) трен. · выполнено \(store.doneCount)/\(store.workouts.count)")
+                .font(.caption)
+                .foregroundColor(.white.opacity(0.55))
+            HStack(spacing: 8) {
+                Button {
+                    store.duplicateCurrent()
+                } label: {
+                    Label("Копия", systemImage: "plus.square.on.square")
+                }
+                .buttonStyle(PillButton())
+                Button(role: .destructive) {
+                    showDeleteCurrent = true
+                } label: {
+                    Label("Удалить", systemImage: "trash")
+                }
+                .buttonStyle(PillButton())
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .darkCard(radius: 22)
+    }
+
+    private func row(_ p: SavedPlan) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(p.name)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(Theme.ink)
+                    .lineLimit(2)
+                Text("\(p.workouts.count) трен. · \(p.exerciseCount) упр. · выполнено \(p.doneCount)/\(p.workouts.count)")
+                    .font(.caption)
+                    .foregroundColor(Theme.muted)
+                Text("Сохранён \(p.updated.formatted(date: .abbreviated, time: .shortened))")
+                    .font(.caption2)
+                    .foregroundColor(Theme.muted)
+            }
+            Spacer()
+            Menu {
+                Button {
+                    activateID = p.id
+                    showActivate = true
+                } label: {
+                    Label("Сделать текущим / изменить", systemImage: "checkmark.circle")
+                }
+                Button {
+                    renameID = p.id
+                    renameText = p.name
+                    showRename = true
+                } label: {
+                    Label("Переименовать", systemImage: "pencil")
+                }
+                Button {
+                    if let url = ImportExport.exportFile(p.workouts, clean: true, name: p.name, notes: p.notes) {
+                        sharing = ShareItem(url: url)
+                    }
+                } label: {
+                    Label("Поделиться файлом", systemImage: "square.and.arrow.up")
+                }
+                Button(role: .destructive) {
+                    deleteID = p.id
+                    showDelete = true
+                } label: {
+                    Label("Удалить", systemImage: "trash")
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundColor(Theme.ink)
+                    .frame(width: 36, height: 36)
+                    .contentShape(Rectangle())
+            }
+        }
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white))
+        .contentShape(Rectangle())
+        .onTapGesture {
+            activateID = p.id
+            showActivate = true
+        }
     }
 }

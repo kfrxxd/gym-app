@@ -61,7 +61,7 @@ struct ImportExportCard: View {
                                                  set: { if !$0 { preview = nil } }),
                             titleVisibility: .visible,
                             presenting: preview) { p in
-            Button("Заменить программу", role: .destructive) { store.applyImport(p.result, replace: true) }
+            Button("Сделать новым текущим планом") { store.applyImport(p.result, replace: true) }
             Button("Добавить к программе") { store.applyImport(p.result, replace: false) }
             Button("Отмена", role: .cancel) {}
         } message: { p in

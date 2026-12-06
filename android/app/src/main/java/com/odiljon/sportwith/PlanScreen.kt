@@ -78,6 +78,8 @@ fun PlanDialog(store: Store, onDismiss: () -> Unit) {
 
             if (store.planNotes.isNotEmpty()) NotesCard(store.planNotes)
 
+            PlanLibrarySection(store)
+
             Box(Modifier.padding(top = 8.dp)) { TechLabel("Поделиться планом") }
             ActionRow(Icons.Filled.Share, "Весь план в PDF",
                 "Все тренировки одним документом — удобно читать и отправить", accent = true) { exportPdf() }
@@ -172,14 +174,14 @@ fun PlanDialog(store: Store, onDismiss: () -> Unit) {
 
     if (confirmEmpty) {
         ConfirmDialog("Начать пустой план?",
-            "Текущий план и отметки удалятся. Сначала можно сохранить его кнопкой «Поделиться планом».",
+            "Текущий план сохранится в «Мои планы» — его можно будет вернуть.",
             "Начать",
             onConfirm = { store.newEmptyPlan(); confirmEmpty = false },
             onDismiss = { confirmEmpty = false })
     }
 
     if (confirmReset) {
-        ConfirmDialog("Вернуть стандартный план?", "Текущий план и отметки удалятся.", "Вернуть",
+        ConfirmDialog("Вернуть стандартный план?", "Текущий план сохранится в «Мои планы» — его можно будет вернуть.", "Вернуть",
             onConfirm = { store.resetProgram(); confirmReset = false },
             onDismiss = { confirmReset = false })
     }
@@ -329,4 +331,155 @@ private fun NotesEditorDialog(initial: String, onDismiss: () -> Unit, onSave: (S
         confirmButton = { TextButton(onClick = { onSave(text) }) { Text("Сохранить", color = C.orange) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена", color = C.ink) } }
     )
+}
+
+/** «Мои планы»: текущий, новые и старые планы */
+@Composable
+fun PlanLibrarySection(store: Store) {
+    val ctx = LocalContext.current
+    var renameFor by remember { mutableStateOf<SavedPlan?>(null) }
+    var deleteFor by remember { mutableStateOf<SavedPlan?>(null) }
+    var activateFor by remember { mutableStateOf<SavedPlan?>(null) }
+    var deleteCurrent by remember { mutableStateOf(false) }
+
+    val newPlans = store.library.filter { !it.isStarted }
+    val oldPlans = store.library.filter { it.isStarted }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Box(Modifier.padding(top = 8.dp)) { TechLabel("Мои планы") }
+
+        // Текущий план
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .darkCard(22.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(C.grad)
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+            ) {
+                Text("ТЕКУЩИЙ", color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace)
+            }
+            Text(store.planName, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            Text("${store.workouts.size} трен. · выполнено ${store.doneCount}/${store.workouts.size}",
+                color = Color.White.copy(alpha = 0.55f), fontSize = 12.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Pill("⧉ Копия") { store.duplicateCurrent() }
+                Pill("🗑 Удалить") { deleteCurrent = true }
+            }
+        }
+
+        if (store.library.isEmpty()) {
+            Text(
+                "Когда загрузишь новый план или начнёшь пустой, текущий сохранится здесь — его можно будет вернуть.",
+                color = C.muted, fontSize = 12.sp
+            )
+        }
+        if (newPlans.isNotEmpty()) {
+            Box(Modifier.padding(top = 6.dp)) { TechLabel("Новые · ещё не начаты", color = C.orange) }
+            newPlans.forEach { p ->
+                SavedPlanRow(p,
+                    onActivate = { activateFor = p },
+                    onRename = { renameFor = p },
+                    onShare = { sharePlanFile(ctx, p) },
+                    onDelete = { deleteFor = p })
+            }
+        }
+        if (oldPlans.isNotEmpty()) {
+            Box(Modifier.padding(top = 6.dp)) { TechLabel("Старые · с прогрессом") }
+            oldPlans.forEach { p ->
+                SavedPlanRow(p,
+                    onActivate = { activateFor = p },
+                    onRename = { renameFor = p },
+                    onShare = { sharePlanFile(ctx, p) },
+                    onDelete = { deleteFor = p })
+            }
+        }
+    }
+
+    renameFor?.let { p ->
+        TextInputDialog(
+            title = "Переименовать план",
+            initial = p.name,
+            placeholder = "Название",
+            onDismiss = { renameFor = null },
+            onSave = { store.renameSaved(p.id, it); renameFor = null }
+        )
+    }
+    deleteFor?.let { p ->
+        ConfirmDialog("Удалить план «${p.name}»?", "План и его отметки удалятся навсегда.", "Удалить",
+            onConfirm = { store.deleteSaved(p.id); deleteFor = null },
+            onDismiss = { deleteFor = null })
+    }
+    activateFor?.let { p ->
+        AlertDialog(
+            onDismissRequest = { activateFor = null },
+            title = { Text("Сделать «${p.name}» текущим?") },
+            text = { Text("Текущий план «${store.planName}» сохранится в список вместе с отметками.") },
+            confirmButton = {
+                TextButton(onClick = { store.activate(p.id); activateFor = null }) {
+                    Text("Сделать текущим", color = C.orange)
+                }
+            },
+            dismissButton = { TextButton(onClick = { activateFor = null }) { Text("Отмена", color = C.ink) } }
+        )
+    }
+    if (deleteCurrent) {
+        val next = store.library.firstOrNull()
+        ConfirmDialog(
+            "Удалить текущий план?",
+            if (next == null) "План удалится, останется пустой план." else "План удалится, текущим станет «${next.name}».",
+            "Удалить",
+            onConfirm = { store.deleteCurrent(); deleteCurrent = false },
+            onDismiss = { deleteCurrent = false }
+        )
+    }
+}
+
+@Composable
+private fun SavedPlanRow(
+    p: SavedPlan,
+    onActivate: () -> Unit,
+    onRename: () -> Unit,
+    onShare: () -> Unit,
+    onDelete: () -> Unit
+) {
+    var menu by remember { mutableStateOf(false) }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color.White)
+            .clickable { onActivate() }
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(p.name, color = C.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
+            Text("${p.workouts.size} трен. · ${p.exerciseCount} упр. · выполнено ${p.doneCount}/${p.workouts.size}",
+                color = C.muted, fontSize = 12.sp)
+            Text("Сохранён ${russianDate(p.updated, "d MMM yyyy, HH:mm")}", color = C.muted, fontSize = 11.sp)
+        }
+        Box {
+            IconButton(onClick = { menu = true }) {
+                Icon(Icons.Filled.MoreVert, contentDescription = "Меню", tint = C.ink)
+            }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { Text("Сделать текущим / изменить") }, onClick = { menu = false; onActivate() })
+                DropdownMenuItem(text = { Text("Переименовать") }, onClick = { menu = false; onRename() })
+                DropdownMenuItem(text = { Text("Поделиться файлом") }, onClick = { menu = false; onShare() })
+                DropdownMenuItem(text = { Text("Удалить", color = Color(0xFFD32F2F)) },
+                    onClick = { menu = false; onDelete() })
+            }
+        }
+    }
+}
+
+private fun sharePlanFile(ctx: android.content.Context, p: SavedPlan) {
+    val f = ImportExport.exportFile(ctx, p.workouts, true, p.name, p.notes) ?: return
+    shareFile(ctx, f, "application/octet-stream", "Поделиться планом")
 }

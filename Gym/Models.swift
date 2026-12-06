@@ -182,3 +182,18 @@ func timeString(_ seconds: Int) -> String {
     let s = seconds % 60
     return String(format: "%ld:%02ld", m, s)
 }
+
+
+// MARK: - Сохранённый план
+
+struct SavedPlan: Identifiable, Codable, Hashable {
+    var id = UUID()
+    var name: String
+    var notes: String
+    var workouts: [Workout]
+    var updated: Date = Date()
+
+    var doneCount: Int { workouts.filter { $0.completedAt != nil }.count }
+    var isStarted: Bool { doneCount > 0 }
+    var exerciseCount: Int { workouts.reduce(0) { $0 + $1.exercises.count } }
+}

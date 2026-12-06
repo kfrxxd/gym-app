@@ -38,8 +38,7 @@ class Store(private val ctx: Context) {
     init {
         workouts = try {
             if (programFile.exists()) {
-                val saved = json.decodeFromString<List<Workout>>(programFile.readText())
-                saved.ifEmpty { Program.make() }
+                json.decodeFromString<List<Workout>>(programFile.readText())
             } else Program.make()
         } catch (e: Exception) {
             Program.make()
@@ -95,12 +94,104 @@ class Store(private val ctx: Context) {
     var planNotes by mutableStateOf(prefs.getString("planNotes", null) ?: "")
         private set
 
+    // ---------- библиотека планов ----------
+
+    private val libraryFile = File(ctx.filesDir, "plans_v1.json")
+
+    /** Сохранённые планы (кроме текущего) */
+    var library by mutableStateOf<List<SavedPlan>>(
+        try {
+            if (libraryFile.exists()) json.decodeFromString<List<SavedPlan>>(libraryFile.readText()) else emptyList()
+        } catch (e: Exception) {
+            emptyList()
+        }
+    )
+        private set
+
+    private var activePlanId: String = prefs.getString("activePlanId", null) ?: newId().also {
+        prefs.edit().putString("activePlanId", it).apply()
+    }
+
+    private fun setActiveId(id: String) {
+        activePlanId = id
+        prefs.edit().putString("activePlanId", id).apply()
+    }
+
+    private fun setLibraryAndSave(list: List<SavedPlan>) {
+        library = list
+        try {
+            libraryFile.writeText(json.encodeToString(list))
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun currentAsSaved(): SavedPlan =
+        SavedPlan(id = activePlanId, name = planName, notes = planNotes, workouts = workouts)
+
+    /** Сохранить текущий план в список (перед заменой) */
+    fun archiveCurrent() {
+        if (workouts.isEmpty()) return
+        setLibraryAndSave(listOf(currentAsSaved()) + library.filter { it.id != activePlanId })
+    }
+
+    /** Сделать сохранённый план текущим (текущий уходит в список) */
+    fun activate(id: String) {
+        val p = library.firstOrNull { it.id == id } ?: return
+        archiveCurrent()
+        stopRest()
+        setLibraryAndSave(library.filter { it.id != id })
+        setActiveId(p.id)
+        setWorkoutsAndSave(p.workouts)
+        savePlanName(p.name)
+        saveNotes(p.notes)
+    }
+
+    fun renameSaved(id: String, name: String) {
+        val t = name.trim()
+        if (t.isEmpty()) return
+        setLibraryAndSave(library.map { if (it.id == id) it.copy(name = t) else it })
+    }
+
+    fun deleteSaved(id: String) {
+        setLibraryAndSave(library.filter { it.id != id })
+    }
+
+    /** Удалить текущий план: следующим станет последний сохранённый (или пустой) */
+    fun deleteCurrent() {
+        stopRest()
+        val next = library.firstOrNull()
+        if (next != null) {
+            setLibraryAndSave(library.drop(1))
+            setActiveId(next.id)
+            setWorkoutsAndSave(next.workouts)
+            savePlanName(next.name)
+            saveNotes(next.notes)
+        } else {
+            setActiveId(newId())
+            setWorkoutsAndSave(emptyList())
+            savePlanName("Мой план")
+            saveNotes("")
+        }
+    }
+
+    fun duplicateCurrent() {
+        val copy = currentAsSaved().copy(
+            id = newId(),
+            name = "$planName (копия)",
+            workouts = ImportExport.cleaned(workouts),
+            updated = System.currentTimeMillis()
+        )
+        setLibraryAndSave(listOf(copy) + library)
+    }
+
     fun saveNotes(text: String) {
         planNotes = text.trim()
         prefs.edit().putString("planNotes", planNotes).apply()
     }
 
     fun resetProgram() {
+        archiveCurrent()
+        setActiveId(newId())
         stopRest()
         setWorkoutsAndSave(Program.make())
         savePlanName(DEFAULT_PLAN_NAME)
@@ -110,6 +201,8 @@ class Store(private val ctx: Context) {
     /** Импорт: заменить план целиком или добавить тренировки к текущему */
     fun applyImport(r: ImportResult, replace: Boolean) {
         if (replace) {
+            archiveCurrent()
+            setActiveId(newId())
             replaceProgram(r.workouts)
             r.name?.takeIf { it.isNotBlank() }?.let { savePlanName(it) }
             saveNotes(r.notes ?: "")
@@ -123,6 +216,8 @@ class Store(private val ctx: Context) {
     // ---------- свой план ----------
 
     fun newEmptyPlan() {
+        archiveCurrent()
+        setActiveId(newId())
         replaceProgram(emptyList())
         savePlanName("Мой план")
         saveNotes("")

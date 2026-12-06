@@ -154,3 +154,17 @@ fun fmtKg(d: Double): String =
 fun timeStr(seconds: Int): String = String.format(Locale.US, "%d:%02d", seconds / 60, seconds % 60)
 
 fun two(n: Int): String = String.format(Locale.US, "%02d", n)
+
+/** Сохранённый план */
+@Serializable
+data class SavedPlan(
+    val id: String = newId(),
+    val name: String,
+    val notes: String = "",
+    val workouts: List<Workout>,
+    val updated: Long = System.currentTimeMillis()
+) {
+    val doneCount: Int get() = workouts.count { it.completedAt != null }
+    val isStarted: Boolean get() = doneCount > 0
+    val exerciseCount: Int get() = workouts.sumOf { it.exercises.size }
+}

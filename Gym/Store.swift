@@ -14,6 +14,17 @@ final class Store: ObservableObject {
     @Published var hacks: [Hack] = [] {
         didSet { saveHacks() }
     }
+    /// Сохранённые планы (кроме текущего)
+    @Published var library: [SavedPlan] = [] {
+        didSet { saveLibrary() }
+    }
+    var activePlanID: UUID = UUID(uuidString: UserDefaults.standard.string(forKey: "activePlanID") ?? "") ?? UUID() {
+        didSet { UserDefaults.standard.set(activePlanID.uuidString, forKey: "activePlanID") }
+    }
+
+    private let libraryURL: URL = FileManager.default
+        .urls(for: .documentDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("plans_v1.json")
 
     private let fileURL: URL = FileManager.default
         .urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -25,6 +36,11 @@ final class Store: ObservableObject {
 
     init() {
         load()
+        if let data = try? Data(contentsOf: libraryURL),
+           let saved = try? JSONDecoder().decode([SavedPlan].self, from: data) {
+            library = saved
+        }
+        UserDefaults.standard.set(activePlanID.uuidString, forKey: "activePlanID")
         if let data = try? Data(contentsOf: hacksURL),
            let saved = try? JSONDecoder().decode([Hack].self, from: data) {
             hacks = saved
@@ -68,8 +84,7 @@ final class Store: ObservableObject {
 
     private func load() {
         if let data = try? Data(contentsOf: fileURL),
-           let saved = try? JSONDecoder().decode([Workout].self, from: data),
-           !saved.isEmpty {
+           let saved = try? JSONDecoder().decode([Workout].self, from: data) {
             workouts = saved
         } else {
             workouts = Program.make()
@@ -112,6 +127,8 @@ final class Store: ObservableObject {
     }
 
     func resetProgram() {
+        archiveCurrent()
+        activePlanID = UUID()
         stopRest()
         homePath = []
         workouts = Program.make()
@@ -122,6 +139,8 @@ final class Store: ObservableObject {
     /// Импорт: заменить план целиком или добавить тренировки к текущему
     func applyImport(_ r: ImportResult, replace: Bool) {
         if replace {
+            archiveCurrent()
+            activePlanID = UUID()
             replaceProgram(r.workouts)
             if let n = r.name, !n.isEmpty { planName = n }
             planNotes = r.notes ?? ""
@@ -136,9 +155,80 @@ final class Store: ObservableObject {
     // MARK: - Свой план
 
     func newEmptyPlan() {
+        archiveCurrent()
+        activePlanID = UUID()
         replaceProgram([])
         planName = "Мой план"
         planNotes = ""
+    }
+
+    // MARK: - Библиотека планов
+
+    private func saveLibrary() {
+        guard let data = try? JSONEncoder().encode(library) else { return }
+        try? data.write(to: libraryURL, options: .atomic)
+    }
+
+    /// Текущий план как запись библиотеки
+    var currentAsSaved: SavedPlan {
+        SavedPlan(id: activePlanID, name: planName, notes: planNotes, workouts: workouts, updated: Date())
+    }
+
+    /// Сохранить текущий план в список (перед заменой)
+    func archiveCurrent() {
+        guard !workouts.isEmpty else { return }
+        var list = library.filter { $0.id != activePlanID }
+        list.insert(currentAsSaved, at: 0)
+        library = list
+    }
+
+    /// Сделать сохранённый план текущим (текущий уходит в список)
+    func activate(_ id: UUID) {
+        guard let p = library.first(where: { $0.id == id }) else { return }
+        archiveCurrent()
+        stopRest()
+        homePath = []
+        library.removeAll { $0.id == id }
+        activePlanID = p.id
+        workouts = p.workouts
+        planName = p.name
+        planNotes = p.notes
+    }
+
+    func renameSaved(_ id: UUID, name: String) {
+        let t = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, let i = library.firstIndex(where: { $0.id == id }) else { return }
+        library[i].name = t
+    }
+
+    func deleteSaved(_ id: UUID) {
+        library.removeAll { $0.id == id }
+    }
+
+    /// Удалить текущий план: следующим станет последний сохранённый (или пустой)
+    func deleteCurrent() {
+        stopRest()
+        homePath = []
+        if let next = library.first {
+            library.removeAll { $0.id == next.id }
+            activePlanID = next.id
+            workouts = next.workouts
+            planName = next.name
+            planNotes = next.notes
+        } else {
+            activePlanID = UUID()
+            workouts = []
+            planName = "Мой план"
+            planNotes = ""
+        }
+    }
+
+    func duplicateCurrent() {
+        var copy = currentAsSaved
+        copy.id = UUID()
+        copy.name = planName + " (копия)"
+        copy.workouts = ImportExport.cleaned(workouts)
+        library.insert(copy, at: 0)
     }
 
     func renamePlan(_ name: String) {
