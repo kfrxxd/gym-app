@@ -569,6 +569,13 @@ final class Store: ObservableObject {
         }
     }
 
+    /// Все завершённые тренировки из всех вкладок, по дате
+    var completedHistory: [Workout] {
+        (workouts + library.flatMap { $0.workouts })
+            .filter { $0.completedAt != nil }
+            .sorted { ($0.completedAt ?? .distantPast) < ($1.completedAt ?? .distantPast) }
+    }
+
     func setGoal(_ name: String, target: Double?, start: Double?) {
         let k = liftKey(name)
         if target == nil && start == nil {

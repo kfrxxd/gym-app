@@ -627,6 +627,12 @@ class Store(private val ctx: Context) {
             }
         }
 
+    /** Все завершённые тренировки из всех вкладок, по дате */
+    val completedHistory: List<Workout>
+        get() = (workouts + library.flatMap { it.workouts })
+            .filter { it.completedAt != null }
+            .sortedBy { it.completedAt ?: 0L }
+
     fun setGoal(name: String, target: Double?, start: Double?) {
         val k = liftKey(name)
         val goals = progress.goals.toMutableMap()

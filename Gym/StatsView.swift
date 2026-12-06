@@ -5,21 +5,20 @@ struct StatsView: View {
     @EnvironmentObject var store: Store
     @State private var editingGoal: LiftStat?
     @State private var showBody = false
-    @State private var chartKey: String?
+    @State private var showAll = false
 
     private var stats: [LiftStat] { store.liftStats }
     private var keyLifts: [LiftStat] { stats.filter { $0.target != nil } }
-    private var others: [LiftStat] { stats.filter { $0.target == nil } }
-    private var withData: [LiftStat] { stats.filter { !$0.entries.isEmpty } }
+    private var history: [Workout] { store.completedHistory }
 
-    private var chartStat: LiftStat? {
-        if let k = chartKey, let s = withData.first(where: { $0.key == k }) { return s }
-        return keyLifts.first(where: { !$0.entries.isEmpty }) ?? withData.first
-    }
-
-    private var completed: [Workout] {
-        store.workouts.filter { $0.completedAt != nil }
-    }
+    static let palette: [Color] = [
+        Theme.orange,
+        Color.white,
+        Color(red: 1.0, green: 0.78, blue: 0.35),
+        Color(red: 0.55, green: 0.78, blue: 1.0),
+        Color(red: 0.6, green: 0.9, blue: 0.6),
+        Color(red: 0.95, green: 0.5, blue: 0.6)
+    ]
 
     var body: some View {
         NavigationStack {
@@ -39,11 +38,10 @@ struct StatsView: View {
                         }
                         .padding(.top, 14)
 
-                        bodyCard
-                        keyLiftsSection
-                        chartCard
+                        bodyRow
+                        keyLiftsCard
+                        overallCard
                         allLiftsSection
-                        historyCard
                     }
                     .padding(.horizontal, 18)
                     .padding(.bottom, 120)
@@ -63,212 +61,271 @@ struct StatsView: View {
         }
     }
 
-    // MARK: Вес тела
+    // MARK: Вес и рост — одна строка
 
-    private var bodyCard: some View {
+    private var bodyRow: some View {
         let p = store.progress.profile
         return Button {
             showBody = true
         } label: {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    TechLabel("Вес тела", color: Color.white.opacity(0.5))
-                    Text(p.weight.map { "\($0.kg) кг" } ?? "Указать")
-                        .font(.system(size: 30, weight: .semibold).monospacedDigit())
-                        .foregroundColor(p.weight == nil ? Theme.orange : .white)
+            HStack(spacing: 10) {
+                Image(systemName: "figure.strengthtraining.traditional")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Theme.gradient)
+                Text(p.weight.map { "\($0.kg) кг" } ?? "Указать вес")
+                    .font(.system(size: 17, weight: .semibold).monospacedDigit())
+                    .foregroundColor(p.weight == nil ? Theme.orange : Theme.ink)
+                if let h = p.height {
+                    Text("· \(Int(h)) см")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundColor(Theme.muted)
                 }
                 Spacer()
-                VStack(alignment: .trailing, spacing: 4) {
-                    TechLabel("Рост", color: Color.white.opacity(0.5))
-                    Text(p.height.map { "\(Int($0)) см" } ?? "—")
-                        .font(.system(size: 20, weight: .semibold).monospacedDigit())
-                        .foregroundColor(.white.opacity(0.8))
-                }
                 Image(systemName: "pencil")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundColor(Theme.orange)
-                    .padding(.leading, 6)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(Theme.muted)
             }
-            .darkCard()
+            .padding(.horizontal, 16)
+            .frame(height: 52)
+            .background(Capsule().fill(Color.white))
         }
         .buttonStyle(.plain)
     }
 
-    // MARK: Цели
+    // MARK: Акцентные упражнения: общий график + полоски
 
-    private var keyLiftsSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            TechLabel("Цели · максимум на 1 раз")
+    private func color(_ i: Int) -> Color { StatsView.palette[i % StatsView.palette.count] }
+
+    private var keyLiftsCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            TechLabel("Акцентные упражнения · макс. на 1 раз", color: Color.white.opacity(0.5))
             if keyLifts.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Задай цель для главных упражнений")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundColor(Theme.ink)
-                    Text("Например: жим лёжа — 120 кг на раз. Старт возьмётся из первой тренировки. Нажми на упражнение в списке ниже.")
-                        .font(.footnote)
-                        .foregroundColor(Theme.muted)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .lightCard()
-            }
-            ForEach(keyLifts) { s in
-                Button {
-                    editingGoal = s
-                } label: {
-                    GoalCard(stat: s, bodyWeight: store.progress.profile.weight)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-
-    // MARK: График
-
-    private var chartCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                TechLabel("Максимум на 1 раз, кг", color: Color.white.opacity(0.5))
-                Spacer()
-                if withData.count > 1 {
-                    Menu {
-                        ForEach(withData) { s in
-                            Button(s.name) { chartKey = s.key }
-                        }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Text(chartStat?.name ?? "")
-                                .lineLimit(1)
-                            Image(systemName: "chevron.down")
-                        }
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(Theme.orange)
-                    }
-                }
-            }
-            if let s = chartStat {
-                if withData.count <= 1 {
-                    Text(s.name)
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundColor(.white)
-                }
-                Chart {
-                    ForEach(s.entries) { e in
-                        LineMark(x: .value("Дата", e.date), y: .value("кг", e.max1))
-                            .foregroundStyle(Theme.orange)
-                            .interpolationMethod(.catmullRom)
-                        PointMark(x: .value("Дата", e.date), y: .value("кг", e.max1))
-                            .foregroundStyle(Theme.orange)
-                    }
-                    if let t = s.target {
-                        RuleMark(y: .value("Цель", t))
-                            .foregroundStyle(Color.white.opacity(0.5))
-                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [5, 4]))
-                            .annotation(position: .top, alignment: .leading) {
-                                Text("цель \(t.kg)")
-                                    .font(.caption2)
-                                    .foregroundColor(.white.opacity(0.6))
-                            }
-                    }
-                }
-                .chartYScale(domain: .automatic(includesZero: false))
-                .chartXAxis {
-                    AxisMarks { _ in
-                        AxisValueLabel(format: .dateTime.day().month(.abbreviated))
-                            .foregroundStyle(Color.white.opacity(0.6))
-                    }
-                }
-                .chartYAxis {
-                    AxisMarks { _ in
-                        AxisGridLine().foregroundStyle(Color.white.opacity(0.1))
-                        AxisValueLabel().foregroundStyle(Color.white.opacity(0.6))
-                    }
-                }
-                .frame(height: 200)
-                if let last = s.entries.last {
-                    Text("Последний лучший подход: \(last.weight.kg) кг × \(last.reps) ≈ \(Int(last.max1.rounded())) кг на раз")
-                        .font(.caption)
-                        .foregroundColor(.white.opacity(0.6))
-                }
-            } else {
-                Text("Заверши тренировку — здесь появится график максимума. Например, 60 кг × 5 ≈ 70 кг на раз.")
+                Text("Выбери главные упражнения и поставь им цель — здесь появится их общий график.")
                     .font(.footnote)
-                    .foregroundColor(.white.opacity(0.6))
+                    .foregroundColor(.white.opacity(0.65))
+                Button("Выбрать упражнения") {
+                    withAnimation(.spring(response: 0.35)) { showAll = true }
+                }
+                .buttonStyle(PrimaryButton())
+            } else {
+                let withData = keyLifts.filter { !$0.entries.isEmpty }
+                if withData.isEmpty {
+                    Text("График появится после первой завершённой тренировки с этими упражнениями.")
+                        .font(.footnote)
+                        .foregroundColor(.white.opacity(0.65))
+                } else {
+                    Chart {
+                        ForEach(Array(withData.enumerated()), id: \.element.key) { item in
+                            ForEach(item.element.entries) { e in
+                                LineMark(x: .value("Дата", e.date),
+                                         y: .value("кг", e.max1),
+                                         series: .value("Упражнение", item.element.name))
+                                    .foregroundStyle(color(item.offset))
+                                    .interpolationMethod(.catmullRom)
+                                PointMark(x: .value("Дата", e.date), y: .value("кг", e.max1))
+                                    .foregroundStyle(color(item.offset))
+                                    .symbolSize(30)
+                            }
+                        }
+                    }
+                    .chartYScale(domain: .automatic(includesZero: false))
+                    .chartXAxis {
+                        AxisMarks { _ in
+                            AxisValueLabel(format: .dateTime.day().month(.abbreviated))
+                                .foregroundStyle(Color.white.opacity(0.6))
+                        }
+                    }
+                    .chartYAxis {
+                        AxisMarks { _ in
+                            AxisGridLine().foregroundStyle(Color.white.opacity(0.1))
+                            AxisValueLabel().foregroundStyle(Color.white.opacity(0.6))
+                        }
+                    }
+                    .frame(height: 210)
+                }
+
+                VStack(spacing: 10) {
+                    ForEach(Array(keyLifts.enumerated()), id: \.element.key) { item in
+                        Button {
+                            editingGoal = item.element
+                        } label: {
+                            keyRow(item.element, color: color(withDataIndex(item.element, in: withData) ?? item.offset))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
             }
         }
         .darkCard()
     }
 
-    // MARK: Все упражнения
+    private func withDataIndex(_ s: LiftStat, in list: [LiftStat]) -> Int? {
+        list.firstIndex { $0.key == s.key }
+    }
+
+    private func keyRow(_ s: LiftStat, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Circle().fill(color).frame(width: 9, height: 9)
+                Text(s.name)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(.white)
+                    .lineLimit(1)
+                Spacer()
+                Text("\(s.current.map { "\(Int($0.rounded()))" } ?? "—") / \(s.target.map { "\(Int($0.rounded()))" } ?? "—") кг")
+                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                    .foregroundColor(.white.opacity(0.75))
+                if let r = s.ratio {
+                    Text("\(Int((r * 100).rounded()))%")
+                        .font(.system(size: 13, weight: .bold, design: .monospaced))
+                        .foregroundColor(Theme.orange)
+                        .frame(width: 44, alignment: .trailing)
+                }
+            }
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.1))
+                    Capsule()
+                        .fill(color)
+                        .frame(width: max(5, geo.size.width * (s.ratio ?? 0)))
+                }
+            }
+            .frame(height: 5)
+        }
+        .contentShape(Rectangle())
+    }
+
+    // MARK: Общий прогресс
+
+    private var avgGrowth: Double? {
+        let grows = stats.compactMap { s -> Double? in
+            guard s.entries.count >= 2, let first = s.entries.first?.max1, first > 0,
+                  let best = s.current else { return nil }
+            return (best - first) / first
+        }
+        guard !grows.isEmpty else { return nil }
+        return grows.reduce(0, +) / Double(grows.count)
+    }
+
+    private var overallCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            TechLabel("Общий прогресс · тоннаж за тренировку")
+            if history.isEmpty {
+                Text("Заверши первую тренировку — здесь появится график.")
+                    .font(.footnote)
+                    .foregroundColor(Theme.muted)
+            } else {
+                Chart {
+                    ForEach(history) { w in
+                        BarMark(x: .value("Дата", w.completedAt ?? Date(), unit: .day),
+                                y: .value("кг", w.tonnage))
+                            .foregroundStyle(Theme.gradient)
+                            .cornerRadius(5)
+                    }
+                }
+                .chartXAxis {
+                    AxisMarks { _ in
+                        AxisValueLabel(format: .dateTime.day().month(.abbreviated))
+                    }
+                }
+                .frame(height: 150)
+            }
+            HStack(spacing: 8) {
+                miniStat("Тренировок", "\(history.count)")
+                miniStat("Тоннаж", "\(Int(history.reduce(0) { $0 + $1.tonnage } / 1000)) т")
+                miniStat("Рост макс.", avgGrowth.map { String(format: "+%.0f%%", $0 * 100) } ?? "—")
+            }
+        }
+        .lightCard()
+    }
+
+    private func miniStat(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            TechLabel(title)
+            Text(value)
+                .font(.system(size: 18, weight: .semibold).monospacedDigit())
+                .foregroundColor(Theme.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.black.opacity(0.035)))
+    }
+
+    // MARK: Все упражнения — спрятаны
 
     private var allLiftsSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            TechLabel("Все упражнения")
-            if others.isEmpty {
-                Text("Все упражнения уже с целями.")
-                    .font(.footnote)
-                    .foregroundColor(Theme.muted)
-            }
-            ForEach(others) { s in
-                Button {
-                    editingGoal = s
-                } label: {
-                    HStack(spacing: 10) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(s.name)
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundColor(Theme.ink)
-                                .lineLimit(1)
-                            Text(s.current.map { "Макс. ≈ \(Int($0.rounded())) кг на раз" } ?? "Пока нет данных")
-                                .font(.caption)
-                                .foregroundColor(Theme.muted)
-                        }
-                        Spacer()
-                        Text("+ цель")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundColor(Theme.orange)
-                    }
-                    .padding(14)
-                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white))
+            Button {
+                withAnimation(.spring(response: 0.35)) { showAll.toggle() }
+            } label: {
+                HStack {
+                    Text("Все упражнения")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundColor(Theme.ink)
+                    Text("\(stats.count)")
+                        .font(.system(size: 13, weight: .bold, design: .monospaced))
+                        .foregroundColor(Theme.muted)
+                    Spacer()
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(Theme.ink)
+                        .rotationEffect(.degrees(showAll ? 180 : 0))
                 }
-                .buttonStyle(.plain)
+                .padding(16)
+                .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white))
+            }
+            .buttonStyle(.plain)
+
+            if showAll {
+                ForEach(stats) { s in
+                    Button {
+                        editingGoal = s
+                    } label: {
+                        liftRow(s)
+                    }
+                    .buttonStyle(.plain)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+                }
             }
         }
     }
 
-    // MARK: История
-
-    private var historyCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            TechLabel("История · \(store.planName)")
-            if completed.isEmpty {
-                Text("Пока нет завершённых тренировок")
+    private func liftRow(_ s: LiftStat) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(s.name)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(Theme.ink)
+                    .lineLimit(1)
+                Text(s.current.map { "≈ \(Int($0.rounded())) кг на раз" } ?? "нет данных")
+                    .font(.caption)
                     .foregroundColor(Theme.muted)
-            } else {
-                ForEach(completed) { w in
-                    HStack {
-                        Text(String(format: "%02ld", w.number))
-                            .font(.system(size: 15, weight: .bold, design: .monospaced))
-                            .foregroundColor(Theme.orange)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(w.title)
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundColor(Theme.ink)
-                            if let d = w.completedAt {
-                                Text(d.formatted(date: .abbreviated, time: .omitted))
-                                    .font(.caption)
-                                    .foregroundColor(Theme.muted)
-                            }
-                        }
-                        Spacer()
-                        Text("\(Int(w.tonnage)) кг")
-                            .font(.system(size: 15, weight: .semibold).monospacedDigit())
-                            .foregroundColor(Theme.ink)
+            }
+            Spacer(minLength: 8)
+            if s.entries.count >= 2 {
+                Chart {
+                    ForEach(s.entries) { e in
+                        LineMark(x: .value("Дата", e.date), y: .value("кг", e.max1))
+                            .foregroundStyle(Theme.orange)
+                            .interpolationMethod(.catmullRom)
                     }
                 }
+                .chartXAxis(.hidden)
+                .chartYAxis(.hidden)
+                .chartYScale(domain: .automatic(includesZero: false))
+                .frame(width: 70, height: 28)
             }
+            Text(s.target == nil ? "+ цель" : "цель \(Int((s.target ?? 0).rounded()))")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(s.target == nil ? Theme.orange : .white)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(s.target == nil ? Theme.orange.opacity(0.12) : Theme.ink))
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .lightCard()
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white))
     }
 }
 
