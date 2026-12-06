@@ -65,9 +65,92 @@ class Store(private val ctx: Context) {
         }
     }
 
+    fun replaceProgram(list: List<Workout>) {
+        stopRest()
+        setWorkoutsAndSave(renumber(list, 1))
+    }
+
+    fun appendProgram(list: List<Workout>) {
+        val start = (workouts.maxOfOrNull { it.number } ?: 0) + 1
+        setWorkoutsAndSave(workouts + renumber(list, start))
+    }
+
+    private fun renumber(list: List<Workout>, start: Int): List<Workout> =
+        list.mapIndexed { i, w -> w.copy(id = newId(), number = start + i) }
+
+    private val prefs = ctx.getSharedPreferences("sportwith", Context.MODE_PRIVATE)
+
+    var planName by mutableStateOf(prefs.getString("planName", null) ?: DEFAULT_PLAN_NAME)
+        private set
+
+    private fun savePlanName(name: String) {
+        planName = name
+        prefs.edit().putString("planName", name).apply()
+    }
+
     fun resetProgram() {
         stopRest()
         setWorkoutsAndSave(Program.make())
+        savePlanName(DEFAULT_PLAN_NAME)
+    }
+
+    // ---------- свой план ----------
+
+    fun newEmptyPlan() {
+        replaceProgram(emptyList())
+        savePlanName("Мой план")
+    }
+
+    fun renamePlan(name: String) {
+        val t = name.trim()
+        if (t.isNotEmpty()) savePlanName(t)
+    }
+
+    private fun renumbered(list: List<Workout>): List<Workout> =
+        list.mapIndexed { i, w -> w.copy(number = i + 1) }
+
+    fun addWorkout(title: String, legDay: Boolean) {
+        val n = workouts.size + 1
+        val w = Workout(
+            number = n,
+            title = title.trim().ifEmpty { "Тренировка $n" },
+            subtitle = if (legDay) "День ног" else "Своя тренировка",
+            legDay = legDay,
+            exercises = emptyList()
+        )
+        setWorkoutsAndSave(workouts + w)
+    }
+
+    fun renameWorkout(id: String, title: String) {
+        val t = title.trim()
+        if (t.isEmpty()) return
+        mutateWorkout(id) { it.copy(title = t) }
+    }
+
+    fun deleteWorkout(id: String) {
+        setWorkoutsAndSave(renumbered(workouts.filter { it.id != id }))
+    }
+
+    fun moveWorkout(id: String, delta: Int) {
+        val i = workouts.indexOfFirst { it.id == id }
+        val j = i + delta
+        if (i < 0 || j < 0 || j >= workouts.size) return
+        val list = workouts.toMutableList()
+        val tmp = list[i]
+        list[i] = list[j]
+        list[j] = tmp
+        setWorkoutsAndSave(renumbered(list))
+    }
+
+    fun toggleMain(wid: String, eid: String) {
+        mutateExercise(wid, eid) { e ->
+            if (e.kind == Kind.MAIN) e.copy(kind = Kind.ACCESSORY, rest = 90)
+            else e.copy(kind = Kind.MAIN, rest = 180)
+        }
+    }
+
+    companion object {
+        const val DEFAULT_PLAN_NAME = "Блок 02 · Акцент на верх"
     }
 
     // ---------- queries ----------

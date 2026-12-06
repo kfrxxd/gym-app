@@ -345,6 +345,12 @@ struct ExerciseCard: View {
                         Label("Своё видео с техникой", systemImage: "play.rectangle")
                     }
                     Button {
+                        store.toggleMain(workoutID, exercise.id)
+                    } label: {
+                        Label(exercise.kind == .main ? "Перенести в аксессуары" : "Перенести в основу",
+                              systemImage: "arrow.up.arrow.down")
+                    }
+                    Button {
                         store.addSet(workoutID, exercise.id)
                     } label: {
                         Label("Добавить подход", systemImage: "plus")

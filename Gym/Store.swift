@@ -78,9 +78,100 @@ final class Store: ObservableObject {
         try? data.write(to: fileURL, options: .atomic)
     }
 
+    func replaceProgram(_ list: [Workout]) {
+        stopRest()
+        homePath = []
+        workouts = renumber(list, start: 1)
+    }
+
+    func appendProgram(_ list: [Workout]) {
+        let start = (workouts.map { $0.number }.max() ?? 0) + 1
+        workouts = workouts + renumber(list, start: start)
+    }
+
+    private func renumber(_ list: [Workout], start: Int) -> [Workout] {
+        list.enumerated().map { item in
+            var c = item.element
+            c.id = UUID()
+            c.number = start + item.offset
+            return c
+        }
+    }
+
+    static let defaultPlanName = "Блок 02 · Акцент на верх"
+
+    @Published var planName: String = UserDefaults.standard.string(forKey: "planName") ?? Store.defaultPlanName {
+        didSet { UserDefaults.standard.set(planName, forKey: "planName") }
+    }
+
     func resetProgram() {
         stopRest()
+        homePath = []
         workouts = Program.make()
+        planName = Store.defaultPlanName
+    }
+
+    // MARK: - Свой план
+
+    func newEmptyPlan() {
+        replaceProgram([])
+        planName = "Мой план"
+    }
+
+    func renamePlan(_ name: String) {
+        let t = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !t.isEmpty { planName = t }
+    }
+
+    private func renumberAll() {
+        var list = workouts
+        for i in list.indices { list[i].number = i + 1 }
+        workouts = list
+    }
+
+    func addWorkout(title: String, legDay: Bool) {
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let w = Workout(number: workouts.count + 1,
+                        title: t.isEmpty ? "Тренировка \(workouts.count + 1)" : t,
+                        subtitle: legDay ? "День ног" : "Своя тренировка",
+                        legDay: legDay,
+                        exercises: [],
+                        completedAt: nil)
+        workouts.append(w)
+    }
+
+    func renameWorkout(_ id: UUID, title: String) {
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        mutateWorkout(id) { $0.title = t }
+    }
+
+    func deleteWorkout(_ id: UUID) {
+        homePath = []
+        workouts.removeAll { $0.id == id }
+        renumberAll()
+    }
+
+    func moveWorkout(_ id: UUID, by delta: Int) {
+        guard let i = workouts.firstIndex(where: { $0.id == id }) else { return }
+        let j = i + delta
+        guard j >= 0, j < workouts.count else { return }
+        var list = workouts
+        list.swapAt(i, j)
+        workouts = list
+        renumberAll()
+    }
+
+    func toggleMain(_ wid: UUID, _ eid: UUID) {
+        mutateExercise(wid, eid) { e in
+            if e.kind == .main {
+                e.kind = .accessory
+                e.rest = 90
+            } else {
+                e.kind = .main
+                e.rest = 180
+            }
+        }
     }
 
     // MARK: - Queries

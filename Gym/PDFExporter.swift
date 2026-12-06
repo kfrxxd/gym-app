@@ -55,6 +55,137 @@ enum PDFExporter {
         return value
     }
 
+    /// Кратко про подходы: «4×5 · 62,5 кг», «60×3 · 62,5×2 · 65×2», «3×макс»
+    static func setsSummary(_ e: Exercise) -> String {
+        var groups: [(SetEntry, Int)] = []
+        for s in e.sets {
+            if let last = groups.last, last.0.weight == s.weight, last.0.target == s.target {
+                groups[groups.count - 1].1 += 1
+            } else {
+                groups.append((s, 1))
+            }
+        }
+        let parts: [String] = groups.map { g in
+            let s = g.0
+            let n = g.1
+            let reps: String
+            if s.isMax {
+                reps = "макс"
+            } else if e.unit == .seconds {
+                reps = s.target >= 60 ? "\(timeString(s.target)) мин" : "\(s.target) сек"
+            } else {
+                reps = "\(s.target)"
+            }
+            var text = "\(n)×\(reps)"
+            if e.unit == .reps {
+                if s.weight > 0 {
+                    text += e.perDumbbell ? " · \(s.weight.kg) кг ×2" : " · \(s.weight.kg) кг"
+                } else {
+                    text += " · свой вес"
+                }
+            }
+            return text
+        }
+        return parts.joined(separator: "   +   ")
+    }
+
+    /// Весь план одним PDF — чтобы делиться полностью, а не по одной тренировке
+    static func makePlan(workouts: [Workout], name: String, telegram: String = "@kojnn") -> URL? {
+        let page = CGRect(x: 0, y: 0, width: 595, height: 842)
+        let margin: CGFloat = 40
+        let contentW = page.width - margin * 2
+        let bottomLimit = page.height - margin
+
+        let renderer = UIGraphicsPDFRenderer(bounds: page)
+        let data = renderer.pdfData { ctx in
+            var y: CGFloat = 0
+
+            func newPage() {
+                ctx.beginPage()
+                cream.setFill()
+                UIRectFill(page)
+                y = margin
+            }
+
+            func ensure(_ h: CGFloat) {
+                if y + h > bottomLimit { newPage() }
+            }
+
+            newPage()
+            let header = CGRect(x: margin, y: margin, width: contentW, height: 118)
+            ink.setFill()
+            UIBezierPath(roundedRect: header, cornerRadius: 22).fill()
+            draw("SPORTWITH · ПЛАН ТРЕНИРОВОК", at: CGPoint(x: margin + 22, y: margin + 20), width: contentW - 44,
+                 attrs(.systemFont(ofSize: 11, weight: .heavy), orange, kern: 2))
+            draw(name, at: CGPoint(x: margin + 22, y: margin + 42), width: contentW - 44,
+                 attrs(.systemFont(ofSize: 26, weight: .semibold), .white, kern: -0.6))
+            let total = workouts.reduce(0) { $0 + $1.exercises.count }
+            draw("\(workouts.count) тренировок · \(total) упражнений   ·   Telegram \(telegram)",
+                 at: CGPoint(x: margin + 22, y: margin + 84), width: contentW - 44,
+                 attrs(.systemFont(ofSize: 12, weight: .regular), UIColor(white: 1, alpha: 0.55)))
+            y = header.maxY + 20
+
+            for w in workouts {
+                ensure(70)
+                let card = CGRect(x: margin, y: y, width: contentW, height: 44)
+                UIColor.white.setFill()
+                UIBezierPath(roundedRect: card, cornerRadius: 14).fill()
+                draw(String(format: "%02ld", w.number), at: CGPoint(x: margin + 14, y: y + 13), width: 30,
+                     attrs(.monospacedDigitSystemFont(ofSize: 14, weight: .bold), orange))
+                draw(w.title, at: CGPoint(x: margin + 46, y: y + 12), width: contentW - 200,
+                     attrs(.systemFont(ofSize: 15, weight: .semibold), ink))
+                draw(w.legDay ? "ДЕНЬ НОГ" : "ВЕРХ", at: CGPoint(x: margin, y: y + 16), width: contentW - 14,
+                     attrs(.monospacedSystemFont(ofSize: 9, weight: .bold), muted, align: .right, kern: 1))
+                y += 44 + 10
+
+                if w.exercises.isEmpty {
+                    draw("Пока без упражнений", at: CGPoint(x: margin + 14, y: y), width: contentW - 28,
+                         attrs(.systemFont(ofSize: 11), muted))
+                    y += 20
+                }
+                for e in w.exercises {
+                    let summary = setsSummary(e)
+                    let noteH: CGFloat = e.note.isEmpty ? 0 : 14
+                    ensure(36 + noteH)
+                    let nameH = draw(e.name, at: CGPoint(x: margin + 14, y: y), width: 210,
+                                     attrs(.systemFont(ofSize: 12, weight: e.kind == .main ? .bold : .medium), ink))
+                    let sumH = draw(summary, at: CGPoint(x: margin + 230, y: y), width: contentW - 244,
+                                    attrs(.monospacedDigitSystemFont(ofSize: 11, weight: .regular),
+                                          e.kind == .main ? orange : ink))
+                    y += max(nameH, sumH) + 2
+                    if !e.note.isEmpty {
+                        let h = draw(e.note, at: CGPoint(x: margin + 14, y: y), width: contentW - 28,
+                                     attrs(.systemFont(ofSize: 9.5), muted))
+                        y += h
+                    }
+                    y += 6
+                    line.setStroke()
+                    let p = UIBezierPath()
+                    p.move(to: CGPoint(x: margin + 14, y: y))
+                    p.addLine(to: CGPoint(x: margin + contentW - 14, y: y))
+                    p.lineWidth = 0.5
+                    p.stroke()
+                    y += 7
+                }
+                y += 14
+            }
+
+            ensure(30)
+            draw("Импорт в приложение: файл .sportwith из «Мой план → Поделиться файлом».  Сделано в SPORTWITH · \(telegram)",
+                 at: CGPoint(x: margin, y: y), width: contentW,
+                 attrs(.systemFont(ofSize: 9, weight: .medium), muted, align: .center))
+        }
+
+        let safe = name.replacingOccurrences(of: "/", with: "-")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("SPORTWITH — \(safe).pdf")
+        do {
+            try data.write(to: url, options: .atomic)
+            return url
+        } catch {
+            return nil
+        }
+    }
+
     static func make(workout w: Workout, telegram: String = "@kojnn") -> URL? {
         let page = CGRect(x: 0, y: 0, width: 595, height: 842)
         let margin: CGFloat = 40

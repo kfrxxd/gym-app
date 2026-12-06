@@ -308,6 +308,10 @@ private fun ExerciseCard(
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("Переименовать") }, onClick = { menu = false; onRename() })
                     DropdownMenuItem(text = { Text("Своё видео с техникой") }, onClick = { menu = false; onVideo() })
+                    DropdownMenuItem(
+                        text = { Text(if (exercise.kind == Kind.MAIN) "Перенести в аксессуары" else "Перенести в основу") },
+                        onClick = { menu = false; store.toggleMain(workoutId, exercise.id) }
+                    )
                     DropdownMenuItem(text = { Text("Добавить подход") },
                         onClick = { menu = false; store.addSet(workoutId, exercise.id) })
                     DropdownMenuItem(text = { Text("Убрать подход") },

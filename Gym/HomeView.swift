@@ -3,6 +3,7 @@ import SwiftUI
 struct HomeView: View {
     @EnvironmentObject var store: Store
     @State private var showReset = false
+    @State private var showPlan = false
 
     var body: some View {
         NavigationStack(path: $store.homePath) {
@@ -17,6 +18,8 @@ struct HomeView: View {
                                 HeroCard(workout: next)
                             }
                             .buttonStyle(.plain)
+                        } else if store.workouts.isEmpty {
+                            emptyPlanCard
                         } else {
                             finishedCard
                         }
@@ -54,6 +57,10 @@ struct HomeView: View {
                 WorkoutView(workoutID: id)
             }
             .toolbar(.hidden, for: .navigationBar)
+            .sheet(isPresented: $showPlan) {
+                PlanSheet()
+                    .environmentObject(store)
+            }
             .confirmationDialog("Сбросить отметки и веса во всех тренировках?",
                                 isPresented: $showReset,
                                 titleVisibility: .visible) {
@@ -71,8 +78,26 @@ struct HomeView: View {
                     .tracking(3)
                     .foregroundColor(Theme.orange)
                 Spacer()
-                TechLabel("Блок 02")
+                Button {
+                    showPlan = true
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "slider.horizontal.3")
+                            .font(.system(size: 13, weight: .bold))
+                        Text("Мой план")
+                            .font(.system(size: 13, weight: .semibold))
+                    }
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 12)
+                    .frame(height: 34)
+                    .background(Capsule().fill(Theme.ink))
+                }
+                .buttonStyle(.plain)
             }
+            Text(store.planName)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundColor(Theme.muted)
+                .lineLimit(1)
             HStack(alignment: .top, spacing: 6) {
                 Text(russianDayTitle())
                     .font(.system(size: 40, weight: .semibold))
@@ -86,6 +111,25 @@ struct HomeView: View {
             }
         }
         .padding(.top, 14)
+    }
+
+    private var emptyPlanCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Image(systemName: "square.and.pencil")
+                .font(.system(size: 28, weight: .semibold))
+                .foregroundStyle(Theme.gradient)
+            Text("План пуст")
+                .font(.system(size: 32, weight: .semibold))
+                .tracking(-1)
+                .foregroundColor(.white)
+            Text("Добавь тренировки или загрузи готовый план в разделе «Мой план».")
+                .foregroundColor(.white.opacity(0.55))
+            Button("Открыть «Мой план»") { showPlan = true }
+                .buttonStyle(PrimaryButton())
+                .padding(.top, 6)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .darkCard()
     }
 
     private var finishedCard: some View {

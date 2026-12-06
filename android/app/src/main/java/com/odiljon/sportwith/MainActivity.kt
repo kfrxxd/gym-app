@@ -103,3 +103,13 @@ fun sharePdf(ctx: Context, w: Workout) {
     }
     ctx.startActivity(Intent.createChooser(send, "Поделиться тренировкой").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }
+
+fun shareFile(ctx: Context, file: java.io.File, mime: String, title: String) {
+    val uri = FileProvider.getUriForFile(ctx, "com.odiljon.sportwith.files", file)
+    val send = Intent(Intent.ACTION_SEND).apply {
+        type = mime
+        putExtra(Intent.EXTRA_STREAM, uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    ctx.startActivity(Intent.createChooser(send, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+}

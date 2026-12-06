@@ -1,0 +1,280 @@
+import SwiftUI
+import UIKit
+
+/// «Мой план»: импорт/экспорт всего плана и редактирование списка тренировок
+struct PlanSheet: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var sharing: ShareItem?
+    @State private var errorText: String?
+    @State private var showError = false
+
+    @State private var showAddWorkout = false
+    @State private var newWorkoutTitle = ""
+
+    @State private var showRenamePlan = false
+    @State private var planNameText = ""
+
+    @State private var renameWorkoutID: UUID?
+    @State private var renameWorkoutText = ""
+    @State private var showRenameWorkout = false
+
+    @State private var deleteWorkoutID: UUID?
+    @State private var showDeleteWorkout = false
+
+    @State private var confirmEmpty = false
+    @State private var confirmReset = false
+
+    private var exerciseCount: Int {
+        store.workouts.reduce(0) { $0 + $1.exercises.count }
+    }
+
+    var body: some View {
+        ZStack {
+            Theme.bg.ignoresSafeArea()
+            ScrollView {
+                content
+            }
+        }
+        .sheet(item: $sharing) { item in
+            ActivityView(items: [item.url])
+                .presentationDetents([.medium, .large])
+        }
+        .alert("Не получилось", isPresented: $showError) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(errorText ?? "")
+        }
+        .alert("Новая тренировка", isPresented: $showAddWorkout) {
+            TextField("Название, например «Спина + бицепс»", text: $newWorkoutTitle)
+            Button("Верх тела") { store.addWorkout(title: newWorkoutTitle, legDay: false) }
+            Button("День ног") { store.addWorkout(title: newWorkoutTitle, legDay: true) }
+            Button("Отмена", role: .cancel) {}
+        }
+        .alert("Название плана", isPresented: $showRenamePlan) {
+            TextField("Название", text: $planNameText)
+            Button("Сохранить") { store.renamePlan(planNameText) }
+            Button("Отмена", role: .cancel) {}
+        }
+        .alert("Переименовать тренировку", isPresented: $showRenameWorkout) {
+            TextField("Название", text: $renameWorkoutText)
+            Button("Сохранить") {
+                if let id = renameWorkoutID { store.renameWorkout(id, title: renameWorkoutText) }
+            }
+            Button("Отмена", role: .cancel) {}
+        }
+        .alert("Удалить тренировку?", isPresented: $showDeleteWorkout) {
+            Button("Удалить", role: .destructive) {
+                if let id = deleteWorkoutID { store.deleteWorkout(id) }
+            }
+            Button("Отмена", role: .cancel) {}
+        }
+        .alert("Начать пустой план?", isPresented: $confirmEmpty) {
+            Button("Начать", role: .destructive) { store.newEmptyPlan() }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("Текущий план и отметки удалятся. Сначала можно сохранить его кнопкой «Поделиться планом».")
+        }
+        .alert("Вернуть стандартный план?", isPresented: $confirmReset) {
+            Button("Вернуть", role: .destructive) { store.resetProgram() }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("Текущий план и отметки удалятся.")
+        }
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                TechLabel("Мой план", color: Theme.orange)
+                Spacer()
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "xmark")
+                }
+                .buttonStyle(PillButton(dark: false))
+            }
+            .padding(.top, 20)
+
+            Text(store.planName)
+                .font(.system(size: 32, weight: .semibold))
+                .tracking(-1)
+                .foregroundColor(Theme.ink)
+            Text("\(store.workouts.count) тренировок · \(exerciseCount) упражнений")
+                .font(.subheadline)
+                .foregroundColor(Theme.muted)
+
+            TechLabel("Поделиться планом").padding(.top, 8)
+            VStack(spacing: 8) {
+                ActionRow(icon: "doc.richtext", title: "Весь план в PDF",
+                          subtitle: "Все тренировки одним документом — удобно читать и отправить", accent: true) {
+                    exportPDF()
+                }
+                ActionRow(icon: "square.and.arrow.up", title: "Файл плана (.sportwith)",
+                          subtitle: "Друг загрузит его в SPORTWITH на iPhone или Android") {
+                    exportPlan(clean: true)
+                }
+                ActionRow(icon: "externaldrive", title: "Резервная копия",
+                          subtitle: "Тот же файл, но с твоими отметками и датами") {
+                    exportPlan(clean: false)
+                }
+            }
+
+            ImportExportCard()
+                .padding(.top, 4)
+
+            TechLabel("Свой план").padding(.top, 8)
+            VStack(spacing: 8) {
+                ActionRow(icon: "plus.rectangle.on.rectangle", title: "Добавить тренировку",
+                          subtitle: "Упражнения добавляются внутри тренировки кнопкой «+»") {
+                    newWorkoutTitle = ""
+                    showAddWorkout = true
+                }
+                ActionRow(icon: "pencil", title: "Переименовать план", subtitle: store.planName) {
+                    planNameText = store.planName
+                    showRenamePlan = true
+                }
+                ActionRow(icon: "sparkles", title: "Новый пустой план",
+                          subtitle: "Начать с чистого листа") {
+                    confirmEmpty = true
+                }
+                ActionRow(icon: "arrow.counterclockwise", title: "Вернуть стандартный план",
+                          subtitle: Store.defaultPlanName) {
+                    confirmReset = true
+                }
+            }
+
+            TechLabel("Тренировки").padding(.top, 8)
+            if store.workouts.isEmpty {
+                Text("Пока нет тренировок. Нажми «Добавить тренировку».")
+                    .font(.footnote)
+                    .foregroundColor(Theme.muted)
+            }
+            ForEach(store.workouts) { w in
+                workoutRow(w)
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.bottom, 40)
+    }
+
+    private func workoutRow(_ w: Workout) -> some View {
+    HStack(spacing: 12) {
+        Text(String(format: "%02ld", w.number))
+            .font(.system(size: 13, weight: .bold, design: .monospaced))
+            .foregroundColor(Theme.orange)
+        VStack(alignment: .leading, spacing: 2) {
+            Text(w.title)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundColor(Theme.ink)
+            Text("\(w.exercises.count) упр. · \(w.totalSets) подх.")
+                .font(.caption)
+                .foregroundColor(Theme.muted)
+        }
+        Spacer()
+        Menu {
+            Button {
+                renameWorkoutID = w.id
+                renameWorkoutText = w.title
+                showRenameWorkout = true
+            } label: {
+                Label("Переименовать", systemImage: "pencil")
+            }
+            Button {
+                store.moveWorkout(w.id, by: -1)
+            } label: {
+                Label("Выше", systemImage: "arrow.up")
+            }
+            Button {
+                store.moveWorkout(w.id, by: 1)
+            } label: {
+                Label("Ниже", systemImage: "arrow.down")
+            }
+            Button(role: .destructive) {
+                deleteWorkoutID = w.id
+                showDeleteWorkout = true
+            } label: {
+                Label("Удалить", systemImage: "trash")
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundColor(Theme.ink)
+                .frame(width: 36, height: 36)
+                .contentShape(Rectangle())
+        }
+    }
+    .padding(14)
+    .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white))
+    }
+
+    private func exportPlan(clean: Bool) {
+        guard !store.workouts.isEmpty else {
+            errorText = "План пустой — сначала добавь тренировки."
+            showError = true
+            return
+        }
+        if let url = ImportExport.exportFile(store.workouts, clean: clean) {
+            sharing = ShareItem(url: url)
+        } else {
+            errorText = "Не удалось создать файл."
+            showError = true
+        }
+    }
+
+    private func exportPDF() {
+        guard !store.workouts.isEmpty else {
+            errorText = "План пустой — сначала добавь тренировки."
+            showError = true
+            return
+        }
+        if let url = PDFExporter.makePlan(workouts: store.workouts, name: store.planName) {
+            sharing = ShareItem(url: url)
+        } else {
+            errorText = "Не удалось создать PDF."
+            showError = true
+        }
+    }
+}
+
+struct ActionRow: View {
+    let icon: String
+    let title: String
+    let subtitle: String
+    var accent: Bool = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Image(systemName: icon)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundColor(accent ? .black : .white)
+                    .frame(width: 44, height: 44)
+                    .background(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(accent ? AnyShapeStyle(Theme.gradient) : AnyShapeStyle(Theme.ink))
+                    )
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(Theme.ink)
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundColor(Theme.muted)
+                        .lineLimit(2)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(Theme.muted)
+            }
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
