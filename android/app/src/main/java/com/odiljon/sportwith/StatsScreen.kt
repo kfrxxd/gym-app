@@ -78,6 +78,8 @@ fun StatsScreen(store: Store) {
             Text("✎", color = C.muted, fontSize = 16.sp)
         }
 
+        TonnageGlowCard(history)
+
         // Акцентные упражнения
         Column(Modifier.fillMaxWidth().darkCard(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             TechLabel("Акцентные упражнения · макс. на 1 раз", color = Color.White.copy(alpha = 0.5f))
@@ -96,26 +98,6 @@ fun StatsScreen(store: Store) {
                     val idx = keyWithData.indexOfFirst { it.key == s.key }.let { if (it >= 0) it else i }
                     KeyRow(s, colorAt(idx)) { editing = s }
                 }
-            }
-        }
-
-        // Общий прогресс
-        Column(Modifier.fillMaxWidth().lightCard(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            TechLabel("Общий прогресс · тоннаж за тренировку")
-            if (history.isEmpty()) {
-                Text("Заверши первую тренировку — здесь появится график.", color = C.muted, fontSize = 13.sp)
-            } else {
-                TonnageBars(history)
-            }
-            val grows = stats.mapNotNull { s ->
-                val first = s.entries.firstOrNull()?.max1 ?: return@mapNotNull null
-                val best = s.current ?: return@mapNotNull null
-                if (s.entries.size < 2 || first <= 0) null else (best - first) / first
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MiniStat("Тренировок", "${history.size}", Modifier.weight(1f))
-                MiniStat("Тоннаж", "${(history.sumOf { it.tonnage } / 1000).toInt()} т", Modifier.weight(1f))
-                MiniStat("Рост макс.", if (grows.isEmpty()) "—" else "+${Math.round(grows.average() * 100)}%", Modifier.weight(1f))
             }
         }
 

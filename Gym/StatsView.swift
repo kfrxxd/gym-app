@@ -39,8 +39,8 @@ struct StatsView: View {
                         .padding(.top, 14)
 
                         bodyRow
+                        TonnageGlowCard(history: history)
                         keyLiftsCard
-                        overallCard
                         allLiftsSection
                     }
                     .padding(.horizontal, 18)

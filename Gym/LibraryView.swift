@@ -266,8 +266,12 @@ struct LibDetail: View {
     @Environment(\.openURL) private var openURL
     let e: LibExercise
     @State private var showAdd = false
+    @State private var ru: [String]?
+    @State private var showOriginal = false
+    @State private var translating = false
 
-    private var instructionsText: String { e.i.joined(separator: "\n") }
+    private var steps: [String] { (showOriginal ? nil : ru) ?? e.i }
+
 
     var body: some View {
         ZStack {
@@ -341,22 +345,25 @@ struct LibDetail: View {
                     if !e.i.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
-                                TechLabel("Как делать (англ.)")
+                                TechLabel(ru != nil && !showOriginal ? "Как делать" : "Как делать (англ.)")
                                 Spacer()
-                                Button("Перевести") {
-                                    var c = URLComponents(string: "https://translate.google.com/")
-                                    c?.queryItems = [
-                                        URLQueryItem(name: "sl", value: "en"),
-                                        URLQueryItem(name: "tl", value: "ru"),
-                                        URLQueryItem(name: "op", value: "translate"),
-                                        URLQueryItem(name: "text", value: instructionsText)
-                                    ]
-                                    if let u = c?.url { openURL(u) }
+                                if translating {
+                                    ProgressView().scaleEffect(0.7)
+                                } else if ru != nil {
+                                    Button(showOriginal ? "По-русски" : "Оригинал") {
+                                        showOriginal.toggle()
+                                    }
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundColor(Theme.orange)
+                                } else {
+                                    Button("Перевести") {
+                                        Task { await loadRu() }
+                                    }
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundColor(Theme.orange)
                                 }
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundColor(Theme.orange)
                             }
-                            ForEach(Array(e.i.enumerated()), id: \.offset) { item in
+                            ForEach(Array(steps.enumerated()), id: \.offset) { item in
                                 HStack(alignment: .top, spacing: 8) {
                                     Text("\(item.offset + 1)")
                                         .font(.system(size: 12, weight: .bold, design: .monospaced))
@@ -376,6 +383,9 @@ struct LibDetail: View {
                 .padding(.bottom, 30)
             }
         }
+        .task {
+            if ru == nil { await loadRu() }
+        }
         .confirmationDialog("Добавить «\(e.r)» в тренировку", isPresented: $showAdd, titleVisibility: .visible) {
             ForEach(store.workouts) { w in
                 Button(String(format: "%02ld · ", w.number) + w.title) {
@@ -384,6 +394,17 @@ struct LibDetail: View {
             }
             Button("Отмена", role: .cancel) {}
         }
+    }
+
+    private func loadRu() async {
+        guard !e.i.isEmpty else { return }
+        if let c = AutoTranslator.cached(e.id), c.count == e.i.count {
+            ru = c
+            return
+        }
+        translating = true
+        ru = await AutoTranslator.translate(id: e.id, lines: e.i)
+        translating = false
     }
 
     private func tag(_ t: String) -> some View {
@@ -569,5 +590,52 @@ struct CachedImage: View {
                 failed = true
             }
         }
+    }
+}
+
+// MARK: - Автоперевод инструкций на русский (сохраняется на телефоне)
+
+enum AutoTranslator {
+    private static let dir: URL = {
+        let d = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("exercise-ru", isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }()
+
+    static func cached(_ id: String) -> [String]? {
+        guard let data = try? Data(contentsOf: dir.appendingPathComponent(id + ".json")),
+              let list = try? JSONDecoder().decode([String].self, from: data) else { return nil }
+        return list
+    }
+
+    static func translate(id: String, lines: [String]) async -> [String]? {
+        if let c = cached(id), c.count == lines.count { return c }
+        var out: [String] = []
+        for line in lines {
+            guard let t = await translateOne(line) else { return nil }
+            out.append(t)
+        }
+        if let data = try? JSONEncoder().encode(out) {
+            try? data.write(to: dir.appendingPathComponent(id + ".json"))
+        }
+        return out
+    }
+
+    private static func translateOne(_ text: String) async -> String? {
+        var c = URLComponents(string: "https://translate.googleapis.com/translate_a/single")
+        c?.queryItems = [
+            URLQueryItem(name: "client", value: "gtx"),
+            URLQueryItem(name: "sl", value: "en"),
+            URLQueryItem(name: "tl", value: "ru"),
+            URLQueryItem(name: "dt", value: "t"),
+            URLQueryItem(name: "q", value: text)
+        ]
+        guard let url = c?.url,
+              let (data, _) = try? await URLSession.shared.data(from: url),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [Any],
+              let parts = json.first as? [Any] else { return nil }
+        let result = parts.compactMap { ($0 as? [Any])?.first as? String }.joined()
+        return result.isEmpty ? nil : result
     }
 }

@@ -42,6 +42,7 @@ import coil.disk.DiskCache
 import kotlinx.coroutines.delay
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 // Справочник упражнений: free-exercise-db (общественное достояние)
@@ -326,6 +327,18 @@ private fun FlipImages(urls: List<String>, modifier: Modifier = Modifier) {
 private fun LibDetailDialog(store: Store, e: LibExercise, onClose: () -> Unit) {
     val ctx = LocalContext.current
     var addMenu by remember { mutableStateOf(false) }
+    var ru by remember(e.id) { mutableStateOf(AutoTranslator.cached(ctx, e.id, e.i.size)) }
+    var showOriginal by remember { mutableStateOf(false) }
+    var translating by remember { mutableStateOf(false) }
+    var retry by remember { mutableStateOf(0) }
+
+    LaunchedEffect(e.id, retry) {
+        if (ru == null && e.i.isNotEmpty()) {
+            translating = true
+            ru = AutoTranslator.translate(ctx, e.id, e.i)
+            translating = false
+        }
+    }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
@@ -398,14 +411,21 @@ private fun LibDetailDialog(store: Store, e: LibExercise, onClose: () -> Unit) {
             if (e.i.isNotEmpty()) {
                 Column(Modifier.fillMaxWidth().lightCard(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) { TechLabel("Как делать (англ.)") }
-                        Text("Перевести", color = C.orange, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.clickable {
-                                openUrl(ctx, "https://translate.google.com/?sl=en&tl=ru&op=translate&text=" +
-                                        Uri.encode(e.i.joinToString("\n")))
-                            })
+                        Box(Modifier.weight(1f)) {
+                            TechLabel(if (ru != null && !showOriginal) "Как делать" else "Как делать (англ.)")
+                        }
+                        when {
+                            translating -> CircularProgressIndicator(color = C.orange, strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp))
+                            ru != null -> Text(if (showOriginal) "По-русски" else "Оригинал", color = C.orange,
+                                fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.clickable { showOriginal = !showOriginal })
+                            else -> Text("Перевести", color = C.orange, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.clickable { retry++ })
+                        }
                     }
-                    e.i.forEachIndexed { idx, line ->
+                    val steps = (if (showOriginal) null else ru) ?: e.i
+                    steps.forEachIndexed { idx, line ->
                         Row {
                             Text("${idx + 1}", color = C.orange, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                                 fontFamily = FontFamily.Monospace, modifier = Modifier.width(20.dp))
@@ -515,5 +535,57 @@ private fun Figure(spots: List<Spot>, primary: Set<String>, secondary: Set<Strin
             }
         }
         Text(title, color = C.muted, fontSize = 11.sp)
+    }
+}
+
+// Автоперевод инструкций на русский (сохраняется на телефоне)
+object AutoTranslator {
+    private fun file(ctx: Context, id: String): java.io.File {
+        val d = ctx.cacheDir.resolve("exercise_ru")
+        d.mkdirs()
+        return d.resolve("$id.json")
+    }
+
+    fun cached(ctx: Context, id: String, count: Int): List<String>? = try {
+        val f = file(ctx, id)
+        if (!f.exists()) null
+        else Json.decodeFromString<List<String>>(f.readText()).takeIf { it.size == count }
+    } catch (e: Exception) {
+        null
+    }
+
+    suspend fun translate(ctx: Context, id: String, lines: List<String>): List<String>? =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                val out = lines.map { translateOne(it) ?: return@withContext null }
+                file(ctx, id).writeText(Json.encodeToString(out))
+                out
+            } catch (e: Exception) {
+                null
+            }
+        }
+
+    private fun translateOne(text: String): String? {
+        val url = java.net.URL(
+            "https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ru&dt=t&q=" +
+                java.net.URLEncoder.encode(text, "UTF-8")
+        )
+        val conn = url.openConnection() as java.net.HttpURLConnection
+        conn.connectTimeout = 10000
+        conn.readTimeout = 10000
+        return try {
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            val root = Json.parseToJsonElement(body) as kotlinx.serialization.json.JsonArray
+            val parts = root[0] as kotlinx.serialization.json.JsonArray
+            val sb = StringBuilder()
+            for (p in parts) {
+                val arr = p as? kotlinx.serialization.json.JsonArray ?: continue
+                val prim = arr.getOrNull(0) as? kotlinx.serialization.json.JsonPrimitive ?: continue
+                if (prim.isString) sb.append(prim.content)
+            }
+            sb.toString().ifBlank { null }
+        } finally {
+            conn.disconnect()
+        }
     }
 }
