@@ -483,7 +483,7 @@ class Store(private val ctx: Context) {
     )
         private set
 
-    private fun setTabOrder(list: List<String>) {
+    private fun saveTabOrder(list: List<String>) {
         tabOrder = list
         prefs.edit().putString("tabOrder", list.joinToString(",")).apply()
     }
@@ -506,7 +506,7 @@ class Store(private val ctx: Context) {
         val ids = listOf(activePlanId) + library.map { it.id }
         val order = tabOrder.filter { it in ids }.toMutableList()
         for (id in ids) if (id !in order) order.add(id)
-        if (order != tabOrder) setTabOrder(order)
+        if (order != tabOrder) saveTabOrder(order)
     }
 
     fun switchTab(id: String) {
@@ -533,7 +533,7 @@ class Store(private val ctx: Context) {
         val tmp = o[i]
         o[i] = o[j]
         o[j] = tmp
-        setTabOrder(o)
+        saveTabOrder(o)
     }
 
     // ---------- полный сброс ----------
@@ -548,7 +548,7 @@ class Store(private val ctx: Context) {
         saveNotes("")
         setHacksAndSave(emptyList())
         setProgressAndSave(ProgressData(backfilled = true))
-        setTabOrder(emptyList())
+        saveTabOrder(emptyList())
         syncTabOrder()
     }
 

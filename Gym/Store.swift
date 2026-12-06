@@ -313,7 +313,7 @@ final class Store: ObservableObject {
 
     var nextWorkout: Workout? { workouts.first { $0.completedAt == nil } }
     var doneCount: Int { workouts.filter { $0.completedAt != nil }.count }
-    var progress: Double {
+    var planProgress: Double {
         workouts.isEmpty ? 0 : Double(doneCount) / Double(workouts.count)
     }
 
